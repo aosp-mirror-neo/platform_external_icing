@@ -160,6 +160,9 @@ libtextclassifier3::Status MainIndex::Init() {
   std::string lexicon_file = base_dir_ + "/main-lexicon";
   IcingDynamicTrie::RuntimeOptions runtime_options;
   if (feature_flags_.enable_optimize_improvements()) {
+    // TODO(b/439850795): remove this block once we confirm another fix
+    //   mitigates the recovery rate issue. Since the main index is modified
+    //   infrequently, we don't need to use MAP_SHARED for it.
     runtime_options.set_storage_policy(
         IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc);
   }
@@ -428,8 +431,9 @@ MainIndex::AddTerms(const IcingDynamicTrie& other_lexicon,
     // Add other to main mapping.
     outputs.other_tvi_to_main_tvi.emplace(other_tvi, new_main_tvi);
 
-    memcpy(&posting_list_id, main_lexicon_->GetValueAtIndex(new_main_tvi),
-           sizeof(posting_list_id));
+    ICING_ASSIGN_OR_RETURN(const void* posting_list_id_ptr,
+                           main_lexicon_->GetValueAtIndex(new_main_tvi));
+    memcpy(&posting_list_id, posting_list_id_ptr, sizeof(posting_list_id));
     if (posting_list_id.block_index() != kInvalidBlockIndex) {
       outputs.main_tvi_to_block_index[new_main_tvi] =
           posting_list_id.block_index();
@@ -496,8 +500,9 @@ MainIndex::AddBranchPoints(const IcingDynamicTrie& other_lexicon,
 
       outputs.prefix_tvis_buf.push_back(prefix_tvi);
 
-      memcpy(&posting_list_id, main_lexicon_->GetValueAtIndex(prefix_tvi),
-             sizeof(posting_list_id));
+      ICING_ASSIGN_OR_RETURN(const void* posting_list_id_ptr,
+                             main_lexicon_->GetValueAtIndex(prefix_tvi));
+      memcpy(&posting_list_id, posting_list_id_ptr, sizeof(posting_list_id));
       if (posting_list_id.block_index() != kInvalidBlockIndex) {
         outputs.main_tvi_to_block_index[prefix_tvi] =
             posting_list_id.block_index();
@@ -569,7 +574,8 @@ libtextclassifier3::Status MainIndex::AddHits(
         PostingListIdentifier::kInvalid;
     auto itr = backfill_map.find(cur_decoded_term.tvi);
     if (itr != backfill_map.end()) {
-      const void* value = main_lexicon_->GetValueAtIndex(itr->second);
+      ICING_ASSIGN_OR_RETURN(const void* value,
+                             main_lexicon_->GetValueAtIndex(itr->second));
       memcpy(&backfill_posting_list_id, value,
              sizeof(backfill_posting_list_id));
       backfill_map.erase(itr);
@@ -588,8 +594,10 @@ libtextclassifier3::Status MainIndex::AddHits(
   for (auto other_tvi_main_tvi_pair : backfill_map) {
     PostingListIdentifier backfill_posting_list_id =
         PostingListIdentifier::kInvalid;
-    memcpy(&backfill_posting_list_id,
-           main_lexicon_->GetValueAtIndex(other_tvi_main_tvi_pair.second),
+    ICING_ASSIGN_OR_RETURN(
+        const void* backfill_posting_list_id_ptr,
+        main_lexicon_->GetValueAtIndex(other_tvi_main_tvi_pair.second));
+    memcpy(&backfill_posting_list_id, backfill_posting_list_id_ptr,
            sizeof(backfill_posting_list_id));
     ICING_ASSIGN_OR_RETURN(
         std::unique_ptr<PostingListHitAccessor> hit_accum,
@@ -614,8 +622,9 @@ libtextclassifier3::Status MainIndex::AddHitsForTerm(
   // 1. Create a PostingListHitAccessor - either from the pre-existing block, if
   // one exists, or from scratch.
   PostingListIdentifier posting_list_id = PostingListIdentifier::kInvalid;
-  memcpy(&posting_list_id, main_lexicon_->GetValueAtIndex(tvi),
-         sizeof(posting_list_id));
+  ICING_ASSIGN_OR_RETURN(const void* posting_list_id_ptr,
+                         main_lexicon_->GetValueAtIndex(tvi));
+  memcpy(&posting_list_id, posting_list_id_ptr, sizeof(posting_list_id));
   std::unique_ptr<PostingListHitAccessor> pl_accessor;
   if (posting_list_id.is_valid()) {
     if (posting_list_id.block_index() >= flash_index_storage_->num_blocks()) {
@@ -768,6 +777,25 @@ libtextclassifier3::Status MainIndex::Optimize(
   return Init();
 }
 
+libtextclassifier3::Status MainIndex::OptimizeInto(
+    const std::string& new_directory,
+    const std::vector<DocumentId>& document_id_old_to_new) const {
+  if (new_directory == base_dir_) {
+    return absl_ports::InvalidArgumentError(
+        "New directory is the same as the current one.");
+  }
+  if (!filesystem_->DeleteDirectoryRecursively(new_directory.c_str())) {
+    ICING_LOG(ERROR) << "Recursively deleting " << new_directory;
+    return absl_ports::InternalError(
+        "Unable to delete temp directory to prepare to build new index.");
+  }
+  ICING_ASSIGN_OR_RETURN(std::unique_ptr<MainIndex> new_index,
+                         MainIndex::Create(new_directory, filesystem_,
+                                           icing_filesystem_, &feature_flags_));
+  ICING_RETURN_IF_ERROR(TransferIndex(document_id_old_to_new, new_index.get()));
+  return new_index->PersistToDisk();
+}
+
 libtextclassifier3::StatusOr<DocumentId> MainIndex::TransferAndAddHits(
     const std::vector<DocumentId>& document_id_old_to_new,
     std::string_view term, PostingListHitAccessor& old_pl_accessor,
@@ -854,7 +882,7 @@ libtextclassifier3::StatusOr<DocumentId> MainIndex::TransferAndAddHits(
 
 libtextclassifier3::Status MainIndex::TransferIndex(
     const std::vector<DocumentId>& document_id_old_to_new,
-    MainIndex* new_index) {
+    MainIndex* new_index) const {
   DocumentId largest_document_id = kInvalidDocumentId;
   for (IcingDynamicTrie::Iterator term_itr(*main_lexicon_, /*prefix=*/"",
                                            /*reverse=*/true);

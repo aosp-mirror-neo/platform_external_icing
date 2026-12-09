@@ -15,7 +15,9 @@
 #ifndef ICING_MONKEY_TEST_MONKEY_TOKENIZED_DOCUMENT_H_
 #define ICING_MONKEY_TEST_MONKEY_TOKENIZED_DOCUMENT_H_
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,6 +35,7 @@ struct MonkeySection {
   std::string path;
   std::vector<std::string> string_values;
   std::vector<PropertyProto::VectorProto> vector_values;
+  std::vector<int64_t> integer_values;
 };
 
 // Note:
@@ -57,6 +60,20 @@ struct MonkeyTokenizedDocument {
     return tokenized_document;
   }
 
+  void Clear() {
+    document.Clear();
+    sections.clear();
+  }
+
+  const MonkeySection* GetSectionByPath(std::string_view path) const {
+    for (const MonkeySection& section : sections) {
+      if (section.path == path) {
+        return &section;
+      }
+    }
+    return nullptr;
+  }
+
  private:
   static void ExtractSections(const DocumentProto& document,
                               std::string curr_path,
@@ -78,6 +95,12 @@ struct MonkeyTokenizedDocument {
             .vector_values = std::vector<PropertyProto::VectorProto>(
                 property.vector_values().cbegin(),
                 property.vector_values().cend())});
+      } else if (!property.int64_values().empty()) {
+        sections.push_back(MonkeySection{
+            .path = new_path,
+            .integer_values = std::vector<int64_t>(
+                property.int64_values().cbegin(),
+                property.int64_values().cend())});
       } else if (property.document_values_size() > 0) {
         for (const DocumentProto& document_value : property.document_values()) {
           ExtractSections(document_value, new_path, sections);

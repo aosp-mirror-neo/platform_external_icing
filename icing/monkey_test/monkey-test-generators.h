@@ -72,6 +72,9 @@ class MonkeySchemaGenerator {
 
   SchemaTypeConfigProto GenerateType();
 
+  // Adds a duplicate type to the input schema in place.
+  void AddDuplicateType(SchemaProto& schema);
+
   void UpdateType(SchemaTypeConfigProto& type_config,
                   UpdateSchemaResult& result);
 
@@ -102,6 +105,8 @@ class MonkeyDocumentGenerator {
     return schema_->types(dist(*random_));
   }
 
+  int64_t GetRandomInt64Value() const;
+
   std::string_view GetToken() const {
     // TODO: Instead of randomly picking tokens from the language set
     // kCommonWords, we can make some words more common than others to simulate
@@ -111,7 +116,7 @@ class MonkeyDocumentGenerator {
     return kCommonWords[dist(*random_)];
   }
 
-  PropertyProto::VectorProto GetRandomVector() const;
+  PropertyProto::VectorProto GetRandomVector(bool allow_quantized_value) const;
 
   std::string GetNamespace() const;
   std::string GetNamespaceWithRange(int l, int r) const;
@@ -119,9 +124,13 @@ class MonkeyDocumentGenerator {
   std::string GetUri() const;
   std::string GetUriWithRange(int l, int r) const;
 
+  int GetRandomInt32Value() const;
+
   int GetNumTokens() const;
 
   int GetNumVectors(PropertyConfigProto::Cardinality::Code cardinality) const;
+
+  int GetNumInt64(PropertyConfigProto::Cardinality::Code cardinality) const;
 
   std::vector<std::string> GetStringPropertyContent() const;
 
@@ -129,6 +138,9 @@ class MonkeyDocumentGenerator {
       PropertyConfigProto::Cardinality::Code cardinality) const;
 
   std::vector<PropertyProto::VectorProto> GetVectorPropertyContent(
+      PropertyConfigProto::Cardinality::Code cardinality) const;
+
+  std::vector<int64_t> GetInt64PropertyContent(
       PropertyConfigProto::Cardinality::Code cardinality) const;
 
   MonkeyTokenizedDocument GenerateDocument();
@@ -139,6 +151,10 @@ class MonkeyDocumentGenerator {
     // maximum uri + 1 as an estimate.
     num_docs_generated_ = max_uri + 1;
   }
+
+  const SchemaProto* schema() const { return schema_; }
+
+  int num_namespaces() const { return config_->num_namespaces; }
 
  private:
   MonkeyTestRandomEngine* random_;                    // Does not own.

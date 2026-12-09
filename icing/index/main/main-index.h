@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -26,6 +27,7 @@
 #include "icing/text_classifier/lib3/utils/base/status.h"
 #include "icing/text_classifier/lib3/utils/base/statusor.h"
 #include "icing/absl_ports/canonical_errors.h"
+#include "icing/absl_ports/str_cat.h"
 #include "icing/feature-flags.h"
 #include "icing/file/filesystem.h"
 #include "icing/file/posting_list/flash-index-storage.h"
@@ -44,6 +46,7 @@
 #include "icing/store/document-id.h"
 #include "icing/store/suggestion-result-checker.h"
 #include "icing/util/crc32.h"
+#include "icing/util/logging.h"
 #include "icing/util/status-macros.h"
 
 namespace icing {
@@ -188,10 +191,14 @@ class MainIndex {
   }
 
   // Updates and returns the checksums of the components in the MainIndex.
-  Crc32 UpdateChecksum() { return main_lexicon_->UpdateCrc(); }
+  libtextclassifier3::StatusOr<Crc32> UpdateChecksum() {
+    return main_lexicon_->UpdateCrc();
+  }
 
   // Calculates and returns the checksums of the components in the MainIndex.
-  Crc32 GetChecksum() const { return main_lexicon_->GetCrc(); }
+  libtextclassifier3::StatusOr<Crc32> GetChecksum() const {
+    return main_lexicon_->GetCrc();
+  }
 
   DocumentId last_added_document_id() const {
     return flash_index_storage_->get_last_indexed_docid();
@@ -200,6 +207,25 @@ class MainIndex {
   libtextclassifier3::Status Reset() {
     ICING_RETURN_IF_ERROR(flash_index_storage_->Reset());
     main_lexicon_->Clear();
+    // Flush the main index right after reset.
+    // - With the kExplicitFlush (MAP_PRIVATE) storage policy (i.e. when
+    //   enable_optimize_improvements is false), main_lexicon_->Clear() writes
+    //   the new trie header into the MAP_SHARED header mmap without refreshing
+    //   its checksums.
+    // - Also UpdateCrc() is a no-op under kExplicitFlush (MAP_PRIVATE), so
+    //   IcingSearchEngine::PersistToDisk(RECOVERY_PROOF) will NOT update the
+    //   checksums either.
+    // - Without calling PersistToDisk() (i.e. Sync() for the lexicon), the next
+    //   Init() fails the header checksum check and the term index gets rebuilt
+    //   unnecessarily.
+    // - Therefore, let's call PersistToDisk() to do a full flush, including
+    //   updating the checksums.
+    // - Note: This is a quick fix for main lexicon checksum update. For a long
+    //   term fix, we should consider fixing IcingDynamicTrie::UpdateCrc()
+    //   behavior for MAP_PRIVATE. See b/577213532.
+    if (feature_flags_.enable_term_index_flush_fix()) {
+      ICING_RETURN_IF_ERROR(PersistToDisk());
+    }
     return libtextclassifier3::Status::OK;
   }
 
@@ -235,6 +261,22 @@ class MainIndex {
   //                               invalid state and should be cleared.
   libtextclassifier3::Status Optimize(
       const std::vector<DocumentId>& document_id_old_to_new);
+
+  // Transfers and compacts data into a new main index under new_directory.
+  // Unlike Optimize(), this method does not modify or swap the current index
+  // directory, and writes directly into new_directory.
+  //
+  // - new_directory: destination directory for the optimized index.
+  // - document_id_old_to_new: a map for converting old document id to new
+  //   document id.
+  //
+  // Returns:
+  //   - OK on success
+  //   - INVALID_ARGUMENT_ERROR if new_directory is the same as the current
+  //   - INTERNAL_ERROR on IO error
+  libtextclassifier3::Status OptimizeInto(
+      const std::string& new_directory,
+      const std::vector<DocumentId>& document_id_old_to_new) const;
 
  private:
   explicit MainIndex(const std::string& index_directory,
@@ -355,7 +397,7 @@ class MainIndex {
   //   INTERNAL_ERROR on IO error
   libtextclassifier3::Status TransferIndex(
       const std::vector<DocumentId>& document_id_old_to_new,
-      MainIndex* new_index);
+      MainIndex* new_index) const;
 
   std::string base_dir_;
   const Filesystem* filesystem_;

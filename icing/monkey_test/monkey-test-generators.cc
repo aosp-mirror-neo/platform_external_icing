@@ -18,6 +18,8 @@
 #include <array>
 #include <cassert>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <random>
 #include <string>
 #include <string_view>
@@ -28,6 +30,7 @@
 #include "icing/absl_ports/str_cat.h"
 #include "icing/absl_ports/str_join.h"
 #include "icing/document-builder.h"
+#include "icing/index/embed/quantizer.h"
 #include "icing/join/qualified-id.h"
 #include "icing/monkey_test/monkey-test-util.h"
 #include "icing/monkey_test/monkey-tokenized-document.h"
@@ -35,6 +38,7 @@
 #include "icing/proto/term.pb.h"
 #include "icing/schema/joinable-property.h"
 #include "icing/schema/section.h"
+#include "icing/util/logging.h"
 
 namespace icing {
 namespace lib {
@@ -80,7 +84,9 @@ bool IsIndexableProperty(const PropertyConfigProto& property) {
   return property.string_indexing_config().term_match_type() !=
              TermMatchType::UNKNOWN ||
          property.embedding_indexing_config().embedding_indexing_type() !=
-             EmbeddingIndexingConfig::EmbeddingIndexingType::UNKNOWN;
+             EmbeddingIndexingConfig::EmbeddingIndexingType::UNKNOWN ||
+         property.integer_indexing_config().numeric_match_type() !=
+             IntegerIndexingConfig::NumericMatchType::UNKNOWN;
 }
 
 bool IsJoinableProperty(const PropertyConfigProto& property) {
@@ -90,7 +96,8 @@ bool IsJoinableProperty(const PropertyConfigProto& property) {
 
 void SetStringIndexingConfig(MonkeyTestRandomEngine* random,
                              PropertyConfigProto& property, bool indexable,
-                             bool joinable) {
+                             bool joinable,
+                             bool enable_join_delete_propagation) {
   property.clear_string_indexing_config();
   property.clear_joinable_config();
   if (indexable) {
@@ -106,6 +113,13 @@ void SetStringIndexingConfig(MonkeyTestRandomEngine* random,
   if (joinable) {
     JoinableConfig* joinable_config = property.mutable_joinable_config();
     joinable_config->set_value_type(JoinableConfig::ValueType::QUALIFIED_ID);
+
+    if (enable_join_delete_propagation && GetRandomBoolean(random)) {
+      // If delete propagation feature is enabled, then 50% chance of getting a
+      // joinable property with delete propagation.
+      joinable_config->set_delete_propagation_type(
+          JoinableConfig::DeletePropagationType::PROPAGATE_FROM);
+    }
   }
 }
 
@@ -113,12 +127,25 @@ void SetEmbeddingIndexingConfig(MonkeyTestRandomEngine* random,
                                 PropertyConfigProto& property, bool indexable) {
   property.clear_embedding_indexing_config();
   if (indexable) {
+    EmbeddingIndexingConfig::EmbeddingIndexingType::Code type =
+        GetRandomBoolean(random)
+            ? EmbeddingIndexingConfig::EmbeddingIndexingType::LINEAR_SEARCH
+            : EmbeddingIndexingConfig::EmbeddingIndexingType::
+                  APPROXIMATE_NEAREST_NEIGHBOR;
     property.mutable_embedding_indexing_config()->set_embedding_indexing_type(
-        EmbeddingIndexingConfig::EmbeddingIndexingType::LINEAR_SEARCH);
+        type);
   }
   if (GetRandomBoolean(random)) {
     property.mutable_embedding_indexing_config()->set_quantization_type(
         EmbeddingIndexingConfig::QuantizationType::QUANTIZE_8_BIT);
+  }
+}
+
+void SetIntegerIndexingConfig(PropertyConfigProto& property, bool indexable) {
+  property.clear_integer_indexing_config();
+  if (indexable) {
+    property.mutable_integer_indexing_config()->set_numeric_match_type(
+        IntegerIndexingConfig::NumericMatchType::RANGE);
   }
 }
 
@@ -127,7 +154,15 @@ void SetEmbeddingIndexingConfig(MonkeyTestRandomEngine* random,
 SchemaProto MonkeySchemaGenerator::GenerateSchema() {
   SchemaProto schema;
   for (int i = 0; i < config_->num_types; ++i) {
-    *schema.add_types() = GenerateType();
+    // Generate a new type if this is the first type we're adding. Otherwise,
+    // generate the type with 80% chance of generating a new type and 20%
+    // chance of adding a duplicate type.
+    if (num_types_generated_ == 0 ||
+        GetRandomBooleanWithProbability(random_, 0.8f)) {
+      *schema.add_types() = GenerateType();
+    } else {
+      AddDuplicateType(schema);
+    }
   }
   return schema;
 }
@@ -154,17 +189,21 @@ MonkeySchemaGenerator::UpdateSchemaResult MonkeySchemaGenerator::UpdateSchema(
 
   // Updating about 1/3 of existing types.
   for (int i = 0; i < new_schema.types_size(); ++i) {
-    std::uniform_int_distribution<> dist(0, 2);
-    if (dist(*random_) == 0) {
+    if (GetRandomBooleanWithProbability(random_, 0.3333333333f)) {
       UpdateType(*new_schema.mutable_types(i), result);
     }
   }
 
-  // Add up to 2 new types.
-  std::uniform_int_distribution<> num_types_to_add_dist(0, 2);
+  // Add up to 5 new types.
+  std::uniform_int_distribution<> num_types_to_add_dist(0, 5);
   for (int num_types_to_add = num_types_to_add_dist(*random_);
        num_types_to_add >= 0; --num_types_to_add) {
-    *new_schema.add_types() = GenerateType();
+    // 20% chance of adding a duplicate type.
+    if (GetRandomBooleanWithProbability(random_, 0.2f)) {
+      AddDuplicateType(new_schema);
+    } else {
+      *new_schema.add_types() = GenerateType();
+    }
   }
 
   return result;
@@ -205,12 +244,25 @@ PropertyConfigProto MonkeySchemaGenerator::GenerateProperty(
   // - Currently, we are generating either a string or a vector property.
   // - Currently we only have qualified id joinable properties, so if it is
   //   joinable, then it has to be a string property.
-  if (joinable || GetRandomBoolean(random_)) {
+  if (joinable) {
     prop.set_data_type(PropertyConfigProto::DataType::STRING);
-    SetStringIndexingConfig(random_, prop, indexable, joinable);
+    SetStringIndexingConfig(random_, prop, indexable, joinable,
+                            config_->enable_join_delete_propagation);
   } else {
-    prop.set_data_type(PropertyConfigProto::DataType::VECTOR);
-    SetEmbeddingIndexingConfig(random_, prop, indexable);
+    // 0=STRING, 1=VECTOR, 2=INT64
+    std::uniform_int_distribution<> dist(0, 2);
+    int data_type_choice = dist(*random_);
+    if (data_type_choice == 0) {
+      prop.set_data_type(PropertyConfigProto::DataType::STRING);
+      SetStringIndexingConfig(random_, prop, indexable, joinable,
+                              config_->enable_join_delete_propagation);
+    } else if (data_type_choice == 1) {
+      prop.set_data_type(PropertyConfigProto::DataType::VECTOR);
+      SetEmbeddingIndexingConfig(random_, prop, indexable);
+    } else {
+      prop.set_data_type(PropertyConfigProto::DataType::INT64);
+      SetIntegerIndexingConfig(prop, indexable);
+    }
   }
   prop.set_cardinality(cardinality);
   return prop;
@@ -243,43 +295,66 @@ void MonkeySchemaGenerator::UpdateProperty(
 
   bool old_indexable = IsIndexableProperty(property);
   bool new_indexable = GetRandomBoolean(random_);
-  bool old_joinable = IsJoinableProperty(property);
-  // 20% chance to flip joinable. Only works for string properties.
-  bool new_joinable = old_joinable;
-  if (config_->IsJoinEnabled() &&
-      GetRandomBooleanWithProbability(random_, 0.2f)) {
-    new_joinable = !old_joinable;
-  }
 
   bool index_incompatible = old_indexable != new_indexable;
-  bool join_incompatible = old_joinable != new_joinable;
+  bool join_incompatible = false;
 
   if (property.data_type() == PropertyConfigProto::DataType::STRING) {
     TermMatchType::Code old_term_match_type =
         property.string_indexing_config().term_match_type();
     JoinableConfig::ValueType::Code old_joinable_value_type =
         property.joinable_config().value_type();
+    JoinableConfig::DeletePropagationType::Code old_delete_propagation_type =
+        property.joinable_config().delete_propagation_type();
 
-    SetStringIndexingConfig(random_, property, new_indexable, new_joinable);
+    bool old_joinable = IsJoinableProperty(property);
+    // 20% chance to flip joinable. Only works for string properties.
+    bool new_joinable = old_joinable;
+    if (config_->IsJoinEnabled() &&
+        GetRandomBooleanWithProbability(random_, 0.2f)) {
+      new_joinable = !old_joinable;
+    }
+
+    SetStringIndexingConfig(random_, property, new_indexable, new_joinable,
+                            config_->enable_join_delete_propagation);
 
     TermMatchType::Code new_term_match_type =
         property.string_indexing_config().term_match_type();
     JoinableConfig::ValueType::Code new_joinable_value_type =
         property.joinable_config().value_type();
+    JoinableConfig::DeletePropagationType::Code new_delete_propagation_type =
+        property.joinable_config().delete_propagation_type();
 
     if (old_term_match_type != new_term_match_type) {
       index_incompatible = true;
     }
-    if (old_joinable_value_type != new_joinable_value_type) {
+    if (old_joinable_value_type != new_joinable_value_type ||
+        old_delete_propagation_type != new_delete_propagation_type) {
       join_incompatible = true;
     }
   } else if (property.data_type() == PropertyConfigProto::DataType::VECTOR) {
     EmbeddingIndexingConfig::QuantizationType::Code old_quantization_type =
         property.embedding_indexing_config().quantization_type();
+    EmbeddingIndexingConfig::EmbeddingIndexingType::Code
+        old_embedding_indexing_type =
+            property.embedding_indexing_config().embedding_indexing_type();
     SetEmbeddingIndexingConfig(random_, property, new_indexable);
     EmbeddingIndexingConfig::QuantizationType::Code new_quantization_type =
         property.embedding_indexing_config().quantization_type();
-    if (old_quantization_type != new_quantization_type) {
+    EmbeddingIndexingConfig::EmbeddingIndexingType::Code
+        new_embedding_indexing_type =
+            property.embedding_indexing_config().embedding_indexing_type();
+    if (old_quantization_type != new_quantization_type ||
+        old_embedding_indexing_type != new_embedding_indexing_type) {
+      index_incompatible = true;
+    }
+  } else if (property.data_type() == PropertyConfigProto::DataType::INT64) {
+    IntegerIndexingConfig::NumericMatchType::Code old_numeric_match_type =
+        property.integer_indexing_config().numeric_match_type();
+    SetIntegerIndexingConfig(property, new_indexable);
+    IntegerIndexingConfig::NumericMatchType::Code new_numeric_match_type =
+        property.integer_indexing_config().numeric_match_type();
+    if (old_numeric_match_type != new_numeric_match_type) {
       index_incompatible = true;
     }
   }
@@ -327,6 +402,33 @@ SchemaTypeConfigProto MonkeySchemaGenerator::GenerateType() {
         type_config, GetRandomCardinality(random_), indexable, joinable);
   }
   return type_config;
+}
+
+void MonkeySchemaGenerator::AddDuplicateType(SchemaProto& schema) {
+  if (schema.types_size() == 0) {
+    return;
+  }
+
+  // Make the added type a dupe of one of the first 3 types.
+  std::uniform_int_distribution<> duplicate_type_index_dist(
+      0, std::min(2, schema.types_size() - 1));
+  int duplicate_type_index = duplicate_type_index_dist(*random_);
+
+  const SchemaTypeConfigProto& base_type =
+      schema.types().at(duplicate_type_index);
+  SchemaTypeConfigProto new_dupe_type = base_type;
+  new_dupe_type.set_schema_type(std::string(kSchemaTypeNamePrefix) +
+                                std::to_string(num_types_generated_++));
+  ICING_LOG(INFO) << "Adding duplicate type: " << new_dupe_type.schema_type()
+                  << "; base type: " << base_type.schema_type();
+  int max_property_id = 0;
+  for (const PropertyConfigProto& property : new_dupe_type.properties()) {
+    max_property_id =
+        std::max(max_property_id, std::stoi(property.property_name().substr(
+                                      kSchemaPropertyNamePrefix.size())));
+  }
+  num_properties_generated_[new_dupe_type.schema_type()] = max_property_id + 1;
+  *schema.add_types() = std::move(new_dupe_type);
 }
 
 void MonkeySchemaGenerator::UpdateType(SchemaTypeConfigProto& type_config,
@@ -441,6 +543,12 @@ std::string MonkeyDocumentGenerator::GetUriWithRange(int l, int r) const {
   return absl_ports::StrCat(kDocumentUriPrefix, std::to_string(dist(*random_)));
 }
 
+int32_t MonkeyDocumentGenerator::GetRandomInt32Value() const {
+  // Scores are integers ranging from 0 to the max int32 value (2,147,483,647).
+  std::uniform_int_distribution<> dist(0, std::numeric_limits<int32_t>::max());
+  return dist(*random_);
+}
+
 int MonkeyDocumentGenerator::GetNumTokens() const {
   std::uniform_int_distribution<> dist(0,
                                        config_->possible_num_tokens.size() - 1);
@@ -512,16 +620,48 @@ int MonkeyDocumentGenerator::GetNumVectors(
   return n * p;
 }
 
-PropertyProto::VectorProto MonkeyDocumentGenerator::GetRandomVector() const {
+int MonkeyDocumentGenerator::GetNumInt64(
+    PropertyConfigProto::Cardinality::Code cardinality) const {
+  if (cardinality == PropertyConfigProto::Cardinality::REQUIRED) {
+    return 1;
+  } else if (cardinality == PropertyConfigProto::Cardinality::OPTIONAL) {
+    std::uniform_int_distribution<> dist(0, 1);
+    return dist(*random_);
+  }
+
+  // For repeated properties:
+  std::uniform_int_distribution<> dist(0,
+                                       config_->possible_num_int64s.size() - 1);
+  int n = config_->possible_num_int64s[dist(*random_)];
+  // Add some noise
+  std::uniform_real_distribution<> real_dist(0.5, 1);
+  float p = real_dist(*random_);
+  return n * p;
+}
+
+PropertyProto::VectorProto MonkeyDocumentGenerator::GetRandomVector(
+    bool allow_quantized_value) const {
   std::uniform_int_distribution<> dimension_dist(
       0, config_->possible_vector_dimensions.size() - 1);
-  std::uniform_real_distribution<float> value_dist(-1.0, 1.0);
 
   PropertyProto::VectorProto vector;
   vector.set_model_signature("model");
   int dimension = config_->possible_vector_dimensions[dimension_dist(*random_)];
-  for (int i = 0; i < dimension; ++i) {
-    vector.add_values(value_dist(*random_));
+
+  if (allow_quantized_value && GetRandomBooleanWithProbability(random_, 0.2)) {
+    Quantizer quantizer = Quantizer::Create(-1.0f, 1.0f).ValueOrDie();
+    std::string buffer(sizeof(Quantizer) + dimension, '\0');
+    memcpy(buffer.data(), &quantizer, sizeof(Quantizer));
+    std::uniform_int_distribution<int> uint8_dist(0, 255);
+    for (int i = 0; i < dimension; ++i) {
+      buffer[sizeof(Quantizer) + i] = static_cast<char>(uint8_dist(*random_));
+    }
+    vector.set_quantized_values(std::move(buffer));
+  } else {
+    std::uniform_real_distribution<float> value_dist(-1.0, 1.0);
+    for (int i = 0; i < dimension; ++i) {
+      vector.add_values(value_dist(*random_));
+    }
   }
   return vector;
 }
@@ -533,8 +673,28 @@ MonkeyDocumentGenerator::GetVectorPropertyContent(
   std::vector<PropertyProto::VectorProto> content;
   content.reserve(num_vectors);
   while (num_vectors) {
-    content.push_back(GetRandomVector());
+    content.push_back(GetRandomVector(/*allow_quantized_value=*/true));
     --num_vectors;
+  }
+  return content;
+}
+
+int64_t MonkeyDocumentGenerator::GetRandomInt64Value() const {
+  std::uniform_int_distribution<int64_t> dist(
+      config_->int64_value_range.first, config_->int64_value_range.second);
+  return dist(*random_);
+}
+
+std::vector<int64_t> MonkeyDocumentGenerator::GetInt64PropertyContent(
+    PropertyConfigProto::Cardinality::Code cardinality) const {
+  int num_values = GetNumInt64(cardinality);
+  std::vector<int64_t> content;
+  if (num_values == 0) {
+    return content;
+  }
+  content.reserve(num_values);
+  for (int i = 0; i < num_values; ++i) {
+    content.push_back(GetRandomInt64Value());
   }
   return content;
 }
@@ -548,7 +708,8 @@ MonkeyTokenizedDocument MonkeyDocumentGenerator::GenerateDocument() {
           .SetNamespace(name_space)
           .SetSchema(type_config.schema_type())
           .SetUri(GetUri())
-          .SetCreationTimestampMs(clock_.GetSystemTimeMilliseconds());
+          .SetCreationTimestampMs(GetRandomInt32Value())
+          .SetScore(GetRandomInt32Value());
   for (const PropertyConfigProto& prop : type_config.properties()) {
     if (prop.data_type() == PropertyConfigProto::DataType::STRING) {
       // Generate string contents.
@@ -569,7 +730,19 @@ MonkeyTokenizedDocument MonkeyDocumentGenerator::GenerateDocument() {
                                   JoinableConfig::ValueType::QUALIFIED_ID) ||
                                  GetRandomBooleanWithProbability(random_, 0.3f);
       }
+
       if (generate_qualified_ids) {
+        // Note: GetQualifiedIds may return some non-existing qualified ids.
+        // - If delete propagation is enabled, these non-existing qualified ids
+        //   will be treated as unsatisfied dependencies and will cause
+        //   PutDocument to fail.
+        // - However, for testing purpose, we still need to generate some
+        //   non-existing qualified ids to test the dependency validation and
+        //   fail PutDocument correctly.
+        // - Therefore, we still call GetQualifiedIds to cover both existing and
+        //   non-existing qualified ids. But tuning the random space for
+        //   qualified id (document namespace and uri) is essential to control
+        //   delete propagation tests.
         prop_content = GetQualifiedIds(prop.cardinality());
       } else {
         prop_content = GetStringPropertyContent();
@@ -597,7 +770,7 @@ MonkeyTokenizedDocument MonkeyDocumentGenerator::GenerateDocument() {
       MonkeySection section = {.path = prop.property_name(),
                                .string_values = std::move(prop_content)};
       document.sections.push_back(std::move(section));
-    } else {
+    } else if (prop.data_type() == PropertyConfigProto::DataType::VECTOR) {
       std::vector<PropertyProto::VectorProto> prop_content =
           GetVectorPropertyContent(prop.cardinality());
       doc_builder.AddVectorProperty(prop.property_name(), prop_content);
@@ -606,6 +779,17 @@ MonkeyTokenizedDocument MonkeyDocumentGenerator::GenerateDocument() {
       // indexable currently, we have to create a section for it.
       MonkeySection section = {.path = prop.property_name(),
                                .vector_values = std::move(prop_content)};
+      document.sections.push_back(std::move(section));
+    } else {
+      std::vector<int64_t> prop_content =
+          GetInt64PropertyContent(prop.cardinality());
+      doc_builder.AddInt64Property(prop.property_name(), prop_content.cbegin(),
+                                   prop_content.cend());
+
+      // Similar to the string property, no matter whether the property is
+      // indexable currently, we have to create a section for it.
+      MonkeySection section = {.path = prop.property_name(),
+                               .integer_values = std::move(prop_content)};
       document.sections.push_back(std::move(section));
     }
   }
