@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -75,14 +76,20 @@ DocHitInfoIteratorEmbeddingV2::Create(
     // Otherwise, return the error as is.
     return embedding_hit_accessor_or.status();
   }
-  ICING_ASSIGN_OR_RETURN(int dimension, embedding_util::GetDimension(*query));
-  std::vector<float> query_floats;
+  std::optional<EmbeddingQuery> embedding_query;
   if (!query->quantized_values().empty()) {
-    query_floats.resize(dimension);
-    embedding_util::Dequantize(query->quantized_values().data(), dimension,
-                               query_floats.data());
+    ICING_ASSIGN_OR_RETURN(
+        embedding_query, EmbeddingQuery::CreateFromQuantized(
+                             query->quantized_values(),
+                             embedding_index->feature_flags()
+                                 ->enable_quantization_scoring_optimization()));
   } else if (!query->values().empty()) {
-    query_floats.assign(query->values().begin(), query->values().end());
+    ICING_ASSIGN_OR_RETURN(
+        embedding_query,
+        EmbeddingQuery::CreateFromFloats(
+            std::vector<float>(query->values().begin(), query->values().end()),
+            embedding_index->feature_flags()
+                ->enable_quantization_scoring_optimization()));
   } else {
     return absl_ports::InvalidArgumentError("Query vector is empty");
   }
@@ -92,7 +99,7 @@ DocHitInfoIteratorEmbeddingV2::Create(
 
   return std::unique_ptr<DocHitInfoIteratorEmbeddingV2>(
       new DocHitInfoIteratorEmbeddingV2(
-          std::move(query_floats), metric_type, std::move(embedding_scorer),
+          std::move(*embedding_query), metric_type, std::move(embedding_scorer),
           score_low, score_high, info_map, global_scores, global_section_infos,
           embedding_index, std::move(embedding_hit_accessor), document_store,
           schema_store, current_time_ms));
@@ -100,6 +107,8 @@ DocHitInfoIteratorEmbeddingV2::Create(
 
 libtextclassifier3::Status
 DocHitInfoIteratorEmbeddingV2::RetrieveNextHitsBatch() {
+  ICING_RETURN_IF_ERROR(embedding_hit_accessor_->AssertSharedLockHeld());
+
   ICING_ASSIGN_OR_RETURN(
       std::vector<EmbeddingIndex::EmbeddingHitAccessor::HitInfo>
           embedding_hit_infos,
@@ -213,7 +222,7 @@ DocHitInfoIteratorEmbeddingV2::RetrieveNextHitsBatch() {
     ICING_ASSIGN_OR_RETURN(
         float semantic_score,
         embedding_hit_accessor_->ScoreEmbeddingHit(
-            *embedding_scorer_, query_floats_, hit_info,
+            *embedding_scorer_, query_, hit_info,
             section_metadata->quantization_type, schema_name_hash, is_ann));
     cached_hit_scores_[access_order[i]] = {embedding_hit.basic_hit(),
                                            semantic_score, is_ann};
@@ -270,6 +279,7 @@ DocHitInfoIteratorEmbeddingV2::AdvanceToNextUnfilteredDocument() {
   int current_section_match_count = 0;
 
   SectionIdMask delegate_section_id_mask = kSectionIdMaskNone;
+  std::vector<HitWithScore> current_doc_hit_scores;
   while (true) {
     ICING_ASSIGN_OR_RETURN(const HitWithScore* embedding_hit_score,
                            AdvanceToNextEmbeddingHit());
@@ -281,19 +291,22 @@ DocHitInfoIteratorEmbeddingV2::AdvanceToNextUnfilteredDocument() {
       delegate_section_id_mask |=
           cached_delegate_matches_[cached_hit_scores_idx_ - 1].section_id_mask;
     }
+    current_doc_hit_scores.push_back(*embedding_hit_score);
+  }
 
+  for (const HitWithScore& embedding_hit_score : current_doc_hit_scores) {
     // We've reached a new section. Reset the match count and retrieve the
     // quantization type for the new section.
-    if (current_section_id != embedding_hit_score->hit.section_id()) {
+    if (current_section_id != embedding_hit_score.hit.section_id()) {
       current_section_match_count = 0;
-      current_section_id = embedding_hit_score->hit.section_id();
+      current_section_id = embedding_hit_score.hit.section_id();
     }
 
-    float semantic_score = embedding_hit_score->score;
+    float semantic_score = embedding_hit_score.score;
     // If the semantic score is within the desired score range, update
     // doc_hit_info_ and info_map_.
     if (score_low_ <= semantic_score && semantic_score <= score_high_) {
-      doc_hit_info_.UpdateSection(embedding_hit_score->hit.section_id());
+      doc_hit_info_.UpdateSection(embedding_hit_score.hit.section_id());
       if (matched_infos == nullptr) {
         matched_infos = &(info_map_[doc_hit_info_.document_id()]);
       }
@@ -308,7 +321,7 @@ DocHitInfoIteratorEmbeddingV2::AdvanceToNextUnfilteredDocument() {
         // use -1 as the position for ANN to indicate that the specific vector
         // position is not supported.
         int position =
-            embedding_hit_score->is_ann ? -1 : current_section_match_count;
+            embedding_hit_score.is_ann ? -1 : current_section_match_count;
         ICING_RETURN_IF_ERROR(matched_infos->AppendSectionInfo(
             *global_section_infos_, current_section_id, position));
       }
