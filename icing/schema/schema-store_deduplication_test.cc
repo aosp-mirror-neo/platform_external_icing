@@ -1352,7 +1352,7 @@ TEST_P(SchemaStoreDeduplicationTest,
             /*ignore_errors_and_delete_documents=*/false)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   } else {
     // Set full schema using empty database.
     ICING_ASSERT_OK_AND_ASSIGN(
@@ -1362,7 +1362,7 @@ TEST_P(SchemaStoreDeduplicationTest,
             /*ignore_errors_and_delete_documents=*/false)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   }
 
   // Check that the file-backed schema proto is deduped.
@@ -1458,7 +1458,7 @@ TEST_P(SchemaStoreDeduplicationTest,
             /*ignore_errors_and_delete_documents=*/false)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
     expected_result = SchemaStore::SetSchemaResult();
     expected_result.success = true;
@@ -1470,7 +1470,7 @@ TEST_P(SchemaStoreDeduplicationTest,
                            /*ignore_errors_and_delete_documents=*/false)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   } else {
     // Set schema for the 2 dbs together using the empty database name.
     SchemaStore::SetSchemaResult expected_result;
@@ -1486,7 +1486,7 @@ TEST_P(SchemaStoreDeduplicationTest,
             /*database=*/"", /*ignore_errors_and_delete_documents=*/false)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   }
 
   // Check that the file-backed schema proto is deduped.
@@ -1590,7 +1590,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaRemoveCanonicalTypes_ok) {
           /*database=*/"db1/", /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
   expected_result.schema_types_new_by_name.insert("db2/message");
@@ -1602,7 +1602,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaRemoveCanonicalTypes_ok) {
           /*database=*/"db2/", /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
@@ -1615,7 +1615,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaRemoveCanonicalTypes_ok) {
           /*database=*/"db3/", /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   // Check that the file-backed schema proto is deduped.
   ICING_ASSERT_OK_AND_ASSIGN(const SchemaProto* stored_schema,
@@ -1652,7 +1652,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaRemoveCanonicalTypes_ok) {
             /*ignore_errors_and_delete_documents=*/true)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   } else {
     SchemaProto full_schema = SchemaBuilder()
                                   .AddType(db2_message)
@@ -1667,7 +1667,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaRemoveCanonicalTypes_ok) {
             /*ignore_errors_and_delete_documents=*/true)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   }
 
   // Remaining db2 and db3 types should still be deduped
@@ -1775,7 +1775,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeCanonicalTypes_ok) {
           /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
@@ -1788,7 +1788,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeCanonicalTypes_ok) {
                          /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
@@ -1801,7 +1801,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeCanonicalTypes_ok) {
                          /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   // Check that the file-backed schema proto is deduped.
   ICING_ASSERT_OK_AND_ASSIGN(const SchemaProto* stored_schema,
@@ -1866,7 +1866,8 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeCanonicalTypes_ok) {
   expected_result.success = true;
   expected_result.schema_types_changed_fully_compatible_by_name.insert(
       "db1/message");
-  expected_result.schema_types_index_incompatible_by_name.insert("db1/email");
+  expected_result.schema_types_term_index_incompatible_by_name.insert(
+      "db1/email");
   if (db_scoped_set_schema) {
     ICING_ASSERT_OK_AND_ASSIGN(
         SchemaStore::SetSchemaResult actual_result,
@@ -1875,7 +1876,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeCanonicalTypes_ok) {
             /*ignore_errors_and_delete_documents=*/true)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   } else {
     ICING_ASSERT_OK_AND_ASSIGN(
         SchemaStore::SetSchemaResult actual_result,
@@ -1884,7 +1885,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeCanonicalTypes_ok) {
             /*ignore_errors_and_delete_documents=*/true)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   }
 
   // Remaining db2 and db3 types should still be deduped
@@ -1987,7 +1988,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeOrRemoveDedupedTypes_ok) {
           /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
@@ -2000,7 +2001,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeOrRemoveDedupedTypes_ok) {
                          /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
@@ -2013,7 +2014,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeOrRemoveDedupedTypes_ok) {
                          /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   // Check that the file-backed schema proto is deduped.
   ICING_ASSERT_OK_AND_ASSIGN(const SchemaProto* stored_schema,
@@ -2085,7 +2086,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeOrRemoveDedupedTypes_ok) {
             /*ignore_errors_and_delete_documents=*/true)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   } else {
     ICING_ASSERT_OK_AND_ASSIGN(
         SchemaStore::SetSchemaResult actual_result,
@@ -2095,7 +2096,7 @@ TEST_P(SchemaStoreDeduplicationTest, SetSchemaChangeOrRemoveDedupedTypes_ok) {
             /*ignore_errors_and_delete_documents=*/true)));
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   }
 
   // Remaining db1 and db3 types should still be deduped
@@ -2174,9 +2175,17 @@ TEST_P(SchemaStoreDeduplicationTest,
                            .SetName("score")
                            .SetDataType(TYPE_DOUBLE)
                            .SetCardinality(CARDINALITY_OPTIONAL))
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("account")
+                           .SetDataType(TYPE_STRING)
+                           .SetCardinality(CARDINALITY_REPEATED))
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("account1")
+                           .SetDataType(TYPE_STRING)
+                           .SetCardinality(CARDINALITY_REPEATED))
           .SetDatabase("db1/")
           .SetDescription("email_description")
-          .AddAccountProperty("account1")
+          .AddAccountProperty("account")
           .Build();
   SchemaTypeConfigProto db2_message = SchemaTypeConfigBuilder(db1_message)
                                           .SetType("db2/message")
@@ -2203,7 +2212,7 @@ TEST_P(SchemaStoreDeduplicationTest,
           /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   expected_result = SchemaStore::SetSchemaResult();
   expected_result.success = true;
@@ -2216,7 +2225,7 @@ TEST_P(SchemaStoreDeduplicationTest,
                          /*ignore_errors_and_delete_documents=*/false)));
   EXPECT_THAT(actual_result,
               EqualsSetSchemaResultIgnoringStats(expected_result));
-  EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+  EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
 
   // Check that the file-backed schema proto is deduped.
   ICING_ASSERT_OK_AND_ASSIGN(const SchemaProto* stored_schema,
@@ -2241,7 +2250,7 @@ TEST_P(SchemaStoreDeduplicationTest,
   SchemaTypeConfigProto db1_email_new =
       SchemaTypeConfigBuilder(db1_email)
           .SetDescription("email_description_new")
-          .AddAccountProperty("account2")
+          .AddAccountProperty("account1")
           .Build();
   db1_schema =
       SchemaBuilder().AddType(db1_message_new).AddType(db1_email_new).Build();
@@ -2253,7 +2262,7 @@ TEST_P(SchemaStoreDeduplicationTest,
   SchemaTypeConfigProto db2_email_new =
       SchemaTypeConfigBuilder(db2_email)
           .SetDescription("db2_email_description_new")
-          .AddAccountProperty("account3")
+          .AddAccountProperty("account1")
           .Build();
   db2_schema =
       SchemaBuilder().AddType(db2_message_new).AddType(db2_email_new).Build();
@@ -2278,18 +2287,24 @@ TEST_P(SchemaStoreDeduplicationTest,
         actual_result, schema_store->SetSchema(CreateSetSchemaRequestProto(
                            db2_schema, /*database=*/"db2/",
                            /*ignore_errors_and_delete_documents=*/true)));
+    expected_result.schema_types_incompatible_by_id.insert(3);
+    expected_result.schema_types_incompatible_by_name.insert("db2/email");
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   } else {
     ICING_ASSERT_OK_AND_ASSIGN(
         SchemaStore::SetSchemaResult actual_result,
         schema_store->SetSchema(CreateSetSchemaRequestProto(
             full_schema_new, /*database=*/"",
             /*ignore_errors_and_delete_documents=*/true)));
+    expected_result.schema_types_incompatible_by_id.insert(1);
+    expected_result.schema_types_incompatible_by_id.insert(3);
+    expected_result.schema_types_incompatible_by_name.insert("db1/email");
+    expected_result.schema_types_incompatible_by_name.insert("db2/email");
     EXPECT_THAT(actual_result,
                 EqualsSetSchemaResultIgnoringStats(expected_result));
-    EXPECT_GT(actual_result.schema_proto_byte_size, 0);
+    EXPECT_GT(actual_result.set_schema_stats.schema_proto_byte_size, 0);
   }
 
   // db2 should still be deduped
