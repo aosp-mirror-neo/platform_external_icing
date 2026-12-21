@@ -2888,7 +2888,6 @@ TEST_P(IntegerIndexTest, WildcardStorageAvailableIndicesAfterOptimize) {
   SectionId typea_other1_prop_id = 1;
   std::string desired_property = "desiredProperty";
   std::string undesired_property = "undesiredProperty";
-  std::string another_property = "anotherProperty";
   std::string other_property_1 = "otherProperty1";
 
   // Only the hits for 'desired_prop_id' should be returned.

@@ -442,7 +442,8 @@ libtextclassifier3::StatusOr<DocumentStore::CreateResult> DocumentStore::Create(
 /* static */ libtextclassifier3::Status DocumentStore::DiscardDerivedFiles(
     const Filesystem* filesystem, const std::string& base_dir) {
   // Header
-  const std::string header_filename = MakeHeaderFilename(base_dir);
+  [[maybe_unused]] const std::string header_filename =
+      MakeHeaderFilename(base_dir);
   if (!filesystem->DeleteFile(MakeHeaderFilename(base_dir).c_str())) {
     return absl_ports::InternalError("Couldn't delete header file");
   }
@@ -1710,6 +1711,22 @@ libtextclassifier3::StatusOr<std::string> DocumentStore::GetUri(
                                     document_id));
 }
 
+libtextclassifier3::StatusOr<std::string_view> DocumentStore::GetNamespace(
+    NamespaceId namespace_id,
+    std::unordered_map<NamespaceId, std::string>& namespace_id_to_namespace)
+    const {
+  if (namespace_id_to_namespace.empty()) {
+    namespace_id_to_namespace =
+        GetNamespaceIdsToNamespaces(namespace_mapper_.get());
+  }
+  auto namespace_itr = namespace_id_to_namespace.find(namespace_id);
+  if (namespace_itr == namespace_id_to_namespace.end()) {
+    return absl_ports::InternalError(IcingStringUtil::StringPrintf(
+        "Failed to find namespace for namespace id: %d", namespace_id));
+  }
+  return namespace_itr->second;
+}
+
 libtextclassifier3::StatusOr<DocumentChangeResult>
 DocumentStore::GetAddedOrUpdatedDocuments(
     int64_t timestamp_ms, const std::unordered_set<std::string>& schemas,
@@ -1792,20 +1809,12 @@ DocumentStore::GetAddedOrUpdatedDocuments(
     ICING_ASSIGN_OR_RETURN(
         const std::string* schema,
         schema_store_->GetSchemaType(filter_data->schema_type_id()));
-    if (namespace_id_to_namespace.empty()) {
-      namespace_id_to_namespace =
-          GetNamespaceIdsToNamespaces(namespace_mapper_.get());
-    }
-    auto namespace_itr =
-        namespace_id_to_namespace.find(filter_data->namespace_id());
-    if (namespace_itr == namespace_id_to_namespace.end()) {
-      return absl_ports::InternalError(IcingStringUtil::StringPrintf(
-          "Failed to find namespace for namespace id: %d",
-          filter_data->namespace_id()));
-    }
+    ICING_ASSIGN_OR_RETURN(
+        std::string_view name_space,
+        GetNamespace(filter_data->namespace_id(), namespace_id_to_namespace));
 
     result.changes.push_back(
-        DocumentChange{.name_space = namespace_itr->second,
+        DocumentChange{.name_space = std::string(name_space),
                        .schema = *schema,
                        .uri = std::move(uri),
                        .operation_timestamp_ms = operation_timestamp_ms});

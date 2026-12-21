@@ -408,7 +408,7 @@ SchemaStore::RewriteSchemaFileMetadataFields(
 
 /* static */ libtextclassifier3::Status SchemaStore::DiscardOverlaySchema(
     const Filesystem* filesystem, const std::string& base_dir, Header& header) {
-  std::string header_filename = MakeHeaderFilename(base_dir);
+  [[maybe_unused]] std::string header_filename = MakeHeaderFilename(base_dir);
   if (header.overlay_created()) {
     header.SetOverlayInfo(
         /*overlay_created=*/false,
@@ -1462,7 +1462,7 @@ SchemaStore::ExtractJoinableProperties(const DocumentProto& document) const {
 
 libtextclassifier3::StatusOr<std::optional<int>>
 SchemaStore::GetScorablePropertyIndex(SchemaTypeId schema_type_id,
-                                      std::string_view property_path) const {
+                                      const std::string& property_path) const {
   ICING_RETURN_IF_ERROR(CheckSchemaSet());
   // The scorable properties feature has been fully rolled out.
   return scorable_property_manager_->GetScorablePropertyIndex(

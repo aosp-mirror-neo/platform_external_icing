@@ -401,7 +401,6 @@ TEST_F(FilesystemTest, ListDirectoryRecursiveExclude) {
 
   // Call the ListDirectory API with recursive dir-search, but exclude dir1.
   vector<std::string> result;
-  std::unordered_set<std::string> exclude;
   bool success = filesystem.ListDirectory(append_dir.c_str(),
                                           /*exclude=*/{dir1_name.c_str()},
                                           /*recursive=*/true, &result);

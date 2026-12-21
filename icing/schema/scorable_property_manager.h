@@ -15,6 +15,7 @@
 #ifndef ICING_SCHEMA_SCORABLE_PROPERTY_MANAGER_H_
 #define ICING_SCHEMA_SCORABLE_PROPERTY_MANAGER_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +24,8 @@
 #include <vector>
 
 #include "icing/text_classifier/lib3/utils/base/statusor.h"
+#include "icing/absl_ports/mutex.h"
+#include "icing/absl_ports/thread_annotations.h"
 #include "icing/schema/schema-util.h"
 #include "icing/store/document-filter-data.h"
 
@@ -57,7 +60,7 @@ class ScorablePropertyManager {
   //     property under the |schema_type_id|
   //   - INVALID_ARGUMENT if |schema_type_id| is invalid
   libtextclassifier3::StatusOr<std::optional<int>> GetScorablePropertyIndex(
-      SchemaTypeId schema_type_id, std::string_view property_path,
+      SchemaTypeId schema_type_id, const std::string& property_path,
       const SchemaUtil::TypeConfigInfoCache& type_config_info_cache,
       const std::unordered_map<SchemaTypeId, std::string>&
           schema_id_to_type_map);
@@ -96,17 +99,24 @@ class ScorablePropertyManager {
 
   // Looks up the entry in |scorable_property_schema_cache_| for the key
   // |schema_type_id|. If the entry is not found, try to update the cache and
-  // return the iterator of the updated entry.
+  // return the pointer of the DerivedScorablePropertySchema.
+  //
+  // Note:
+  // - The cache can be accessed by multiple threads (from IcingSearchEngine
+  //   read operations). Therefore, we MUST NOT return the iterator to the
+  //   entry, but rather the raw pointer of the unique_ptr.
+  // - For now, the cache is append-only, so after insertion the unique_ptr will
+  //   always be valid. If in the future we implement cache eviction due to
+  //   budget constraints, we may need to change the type to a shared_ptr.
   //
   // Returns:
   //   - INVALID_ARGUMENT if |schema_type_id| is not found from the schema.
-  libtextclassifier3::StatusOr<
-      std::unordered_map<SchemaTypeId, DerivedScorablePropertySchema>::iterator>
+  libtextclassifier3::StatusOr<DerivedScorablePropertySchema*>
   LookupAndMaybeUpdateCache(
       SchemaTypeId schema_type_id,
       const SchemaUtil::TypeConfigInfoCache& type_config_info_cache,
       const std::unordered_map<SchemaTypeId, std::string>&
-          schema_id_to_type_map);
+          schema_id_to_type_map) ICING_LOCKS_EXCLUDED(mutex_);
 
   // Updates the entry in |scorable_property_schema_cache_| for the key
   // |schema_type_id|.
@@ -116,10 +126,13 @@ class ScorablePropertyManager {
       SchemaTypeId schema_type_id,
       const SchemaUtil::TypeConfigInfoCache& type_config_info_cache,
       const std::unordered_map<SchemaTypeId, std::string>&
-          schema_id_to_type_map);
+          schema_id_to_type_map) ICING_LOCKS_EXCLUDED(mutex_);
 
-  std::unordered_map<SchemaTypeId, DerivedScorablePropertySchema>
-      scorable_property_schema_cache_;
+  mutable absl_ports::shared_mutex mutex_;
+
+  std::unordered_map<SchemaTypeId,
+                     std::unique_ptr<DerivedScorablePropertySchema>>
+      scorable_property_schema_cache_ ICING_GUARDED_BY(mutex_);
 };
 
 }  // namespace lib

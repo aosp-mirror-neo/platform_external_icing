@@ -65,6 +65,52 @@ int64_t GetNextPageTimestampMs(const DocumentChangeResult& result,
   return last_timestamp_ms - 1;
 }
 
+// Adds the changes in result to response, grouped into DocumentChangeSetProtos
+// by namespace and schema, keeping only the latest change for each uri. Returns
+// the largest of synced_timestamp_ms and every operation timestamp in result.
+int64_t AddDocumentChangeSets(const DocumentChangeResult& result,
+                              int64_t synced_timestamp_ms,
+                              DocumentChangeResponseProto* response) {
+  // Groups changes by (namespace, schema), then by uri, keeping only the
+  // latest change for each uri. std::map keeps the output order deterministic.
+  std::map<std::pair<std::string, std::string>,
+           std::unordered_map<std::string, int64_t>>
+      grouped_changes;
+  int64_t max_timestamp_ms = synced_timestamp_ms;
+  for (const DocumentChange& change : result.changes) {
+    auto [itr, inserted] =
+        grouped_changes[{change.name_space, change.schema}].insert(
+            {change.uri, change.operation_timestamp_ms});
+    if (!inserted) {
+      itr->second = std::max(itr->second, change.operation_timestamp_ms);
+    }
+    max_timestamp_ms =
+        std::max(max_timestamp_ms, change.operation_timestamp_ms);
+  }
+
+  for (const auto& [key, uri_to_timestamp] : grouped_changes) {
+    DocumentChangeResponseProto::DocumentChangeSetProto* change_set =
+        response->add_document_change_sets();
+    change_set->set_name_space(key.first);
+    change_set->set_schema(key.second);
+
+    // Order change tokens by timestamp, then by uri for determinism.
+    std::vector<std::pair<int64_t, std::string>> tokens;
+    tokens.reserve(uri_to_timestamp.size());
+    for (const auto& [uri, timestamp_ms] : uri_to_timestamp) {
+      tokens.push_back({timestamp_ms, uri});
+    }
+    std::sort(tokens.begin(), tokens.end());
+    for (auto& [timestamp_ms, uri] : tokens) {
+      DocumentChangeResponseProto::DocumentChangeSetProto::ChangeToken* token =
+          change_set->add_change_tokens();
+      token->set_uri(std::move(uri));
+      token->set_operation_timestamp_ms(timestamp_ms);
+    }
+  }
+  return max_timestamp_ms;
+}
+
 }  // namespace
 
 libtextclassifier3::StatusOr<std::optional<int64_t>> TruncateDocumentChanges(
@@ -134,44 +180,9 @@ libtextclassifier3::StatusOr<DocumentChangeResult> MergeDocumentChangeResults(
 
 DocumentChangeResponseProto BuildDocumentChangeResponse(
     const DocumentChangeResult& result, int64_t request_timestamp_ms) {
-  // Groups changes by (namespace, schema), then by uri, keeping only the
-  // latest change for each uri. std::map keeps the output order deterministic.
-  std::map<std::pair<std::string, std::string>,
-           std::unordered_map<std::string, int64_t>>
-      grouped_changes;
-  int64_t last_sync_timestamp_ms = request_timestamp_ms;
-  for (const DocumentChange& change : result.changes) {
-    auto [itr, inserted] =
-        grouped_changes[{change.name_space, change.schema}].insert(
-            {change.uri, change.operation_timestamp_ms});
-    if (!inserted) {
-      itr->second = std::max(itr->second, change.operation_timestamp_ms);
-    }
-    last_sync_timestamp_ms =
-        std::max(last_sync_timestamp_ms, change.operation_timestamp_ms);
-  }
-
   DocumentChangeResponseProto response;
-  for (const auto& [key, uri_to_timestamp] : grouped_changes) {
-    DocumentChangeResponseProto::DocumentChangeSetProto* change_set =
-        response.add_document_change_sets();
-    change_set->set_name_space(key.first);
-    change_set->set_schema(key.second);
-
-    // Order change tokens by timestamp, then by uri for determinism.
-    std::vector<std::pair<int64_t, std::string>> tokens;
-    tokens.reserve(uri_to_timestamp.size());
-    for (const auto& [uri, timestamp_ms] : uri_to_timestamp) {
-      tokens.push_back({timestamp_ms, uri});
-    }
-    std::sort(tokens.begin(), tokens.end());
-    for (auto& [timestamp_ms, uri] : tokens) {
-      DocumentChangeResponseProto::DocumentChangeSetProto::ChangeToken* token =
-          change_set->add_change_tokens();
-      token->set_uri(std::move(uri));
-      token->set_operation_timestamp_ms(timestamp_ms);
-    }
-  }
+  int64_t last_sync_timestamp_ms =
+      AddDocumentChangeSets(result, request_timestamp_ms, &response);
   response.set_has_more_changes(result.has_more_changes());
   response.mutable_next_page_token()->set_last_sync_timestamp_ms(
       GetNextPageTimestampMs(result, last_sync_timestamp_ms));

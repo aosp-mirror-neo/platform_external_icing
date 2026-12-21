@@ -1940,7 +1940,6 @@ TEST_F(EmbeddingIndexTest, MaintainAllIvf_AllEmbeddingsDeletedIsOk) {
 
   std::vector<std::string> keys = GetKnownBaseKeys(/*is_ivf=*/true);
   ASSERT_EQ(keys.size(), 1);
-  std::string base_key = keys[0];
 
   MaintainAnnIndexOptions maintain_options;
   maintain_options.mutable_mini_batch_k_means_options()

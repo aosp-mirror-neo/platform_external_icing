@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -782,10 +783,11 @@ MatchedSemanticScoresFunctionScoreExpression::Create(
       return absl_ports::InvalidArgumentError(
           "Embedding metric can only be given as a constant string.");
     }
-    ICING_ASSIGN_OR_RETURN(std::string_view metric, args[2]->EvaluateString());
+    ICING_ASSIGN_OR_RETURN(std::reference_wrapper<const std::string> metric_ref,
+                           args[2]->EvaluateString());
     ICING_ASSIGN_OR_RETURN(
         metric_type,
-        embedding_util::GetEmbeddingQueryMetricTypeFromName(metric));
+        embedding_util::GetEmbeddingQueryMetricTypeFromName(metric_ref.get()));
   }
   const EmbeddingQueryResults::EmbeddingQueryMatchInfoMap* match_info_map_ =
       nullptr;
@@ -842,12 +844,12 @@ GetScorablePropertyFunctionScoreExpression::
 
 libtextclassifier3::StatusOr<std::unordered_set<SchemaTypeId>>
 GetScorablePropertyFunctionScoreExpression::GetAndValidateSchemaTypeIds(
-    std::string_view alias_schema_type, std::string_view property_path,
+    const std::string& alias_schema_type, const std::string& property_path,
     const SchemaTypeAliasMap& schema_type_alias_map,
     const SchemaStore& schema_store) {
   std::unordered_set<SchemaTypeId> schema_type_ids;
 
-  auto alias_map_iter = schema_type_alias_map.find(alias_schema_type.data());
+  auto alias_map_iter = schema_type_alias_map.find(alias_schema_type);
   if (alias_map_iter == schema_type_alias_map.end()) {
     return schema_type_ids;
   }
@@ -897,19 +899,22 @@ GetScorablePropertyFunctionScoreExpression::Create(
   }
 
   // Validate schema type.
-  ICING_ASSIGN_OR_RETURN(std::string_view alias_schema_type,
-                         args[0]->EvaluateString());
-  ICING_ASSIGN_OR_RETURN(std::string_view property_path,
-                         args[1]->EvaluateString());
+  ICING_ASSIGN_OR_RETURN(
+      std::reference_wrapper<const std::string> alias_schema_type_ref,
+      args[0]->EvaluateString());
+  ICING_ASSIGN_OR_RETURN(
+      std::reference_wrapper<const std::string> property_path_ref,
+      args[1]->EvaluateString());
   ICING_ASSIGN_OR_RETURN(
       std::unordered_set<SchemaTypeId> schema_type_ids,
-      GetAndValidateSchemaTypeIds(alias_schema_type, property_path,
+      GetAndValidateSchemaTypeIds(alias_schema_type_ref.get(),
+                                  property_path_ref.get(),
                                   schema_type_alias_map, *schema_store));
 
   return std::unique_ptr<GetScorablePropertyFunctionScoreExpression>(
       new GetScorablePropertyFunctionScoreExpression(
           document_store, schema_store, current_time_ms,
-          std::move(schema_type_ids), property_path));
+          std::move(schema_type_ids), property_path_ref.get()));
 }
 
 libtextclassifier3::StatusOr<DoubleList>

@@ -4095,8 +4095,6 @@ TEST(SchemaPropertyIteratorTest,
 TEST(SchemaPropertyIteratorTest, TopLevelCycleWithMultipleIndexableLists) {
   std::string schema_a = "A";
   std::string schema_b = "B";
-  std::string schema_c = "C";
-  std::string schema_d = "D";
 
   // Create the following schema:
   // A <-> A -> B

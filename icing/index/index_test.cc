@@ -62,6 +62,7 @@ using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Ge;
 using ::testing::Gt;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::IsFalse;
 using ::testing::IsTrue;
@@ -1715,6 +1716,13 @@ TEST_F(IndexTest, OptimizeInto) {
   // Cleanup
   new_index.reset();
   icing_filesystem_.DeleteDirectoryRecursively(new_index_dir.c_str());
+}
+
+TEST_F(IndexTest, OptimizeIntoSameBaseDirShouldReturnInvalidArgumentError) {
+  EXPECT_THAT(index_->OptimizeInto(index_dir_, /*document_id_old_to_new=*/{0},
+                                   /*new_last_added_document_id=*/0),
+              StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
+                       HasSubstr("New base directory is the same as current")));
 }
 
 TEST_F(IndexTest, IndexCreateIOFailure) {

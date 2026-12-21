@@ -24,6 +24,9 @@ namespace icing {
 namespace lib {
 
 struct LiteIndexOptions {
+  // Value size for the lite lexicon (dynamic trie).
+  static constexpr uint32_t kLexiconValueSize = 0;
+
   LiteIndexOptions() = default;
   // Creates LiteIndexOptions based off of the specified parameters. All
   // other fields are calculated based on the value of

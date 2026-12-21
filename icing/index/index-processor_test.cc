@@ -1444,8 +1444,6 @@ TEST_F(IndexProcessorTest, Rfc822PropertyExactShouldNotReturnPrefix) {
       IsOk());
   EXPECT_THAT(index_->last_added_document_id(), Eq(kDocumentId0));
 
-  std::unordered_map<SectionId, Hit::TermFrequency> expected_map{
-      {kRfc822SectionId, 2}};
 
   ICING_ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DocHitInfoIterator> itr,
@@ -1533,7 +1531,6 @@ TEST_F(IndexProcessorTest, Rfc822PropertyNoMatch) {
       IsOk());
   EXPECT_THAT(index_->last_added_document_id(), Eq(kDocumentId0));
 
-  std::unordered_map<SectionId, Hit::TermFrequency> expect_map{{}};
 
   ICING_ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DocHitInfoIterator> itr,

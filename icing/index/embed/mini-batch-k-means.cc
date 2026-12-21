@@ -64,23 +64,26 @@ void Dequantize(const EmbeddingReference& embedding, std::vector<float>& out,
   }
 }
 
-int FindNearestCluster(const EmbeddingReference& embedding,
-                       const std::vector<std::vector<float>>& centroids,
-                       const EmbeddingScorer* scorer, int dimension,
-                       float balance_penalty = 0.0f,
-                       const std::vector<int>* cluster_counts = nullptr) {
+libtextclassifier3::StatusOr<int> FindNearestCluster(
+    const EmbeddingReference& embedding,
+    const std::vector<std::vector<float>>& centroids,
+    const EmbeddingScorer* scorer, int dimension, float balance_penalty = 0.0f,
+    const std::vector<int>* cluster_counts = nullptr) {
   int best_cluster = -1;
-  float best_score = std::numeric_limits<float>::max();
+  float best_score = std::numeric_limits<float>::infinity();
 
   for (int c = 0; c < centroids.size(); ++c) {
     float score = ComputeDistance(embedding, centroids[c], scorer, dimension);
     if (cluster_counts != nullptr) {
       score += balance_penalty * static_cast<float>((*cluster_counts)[c]);
     }
-    if (score < best_score) {
+    if (std::isfinite(score) && score < best_score) {
       best_score = score;
       best_cluster = c;
     }
+  }
+  if (best_cluster < 0) {
+    return absl_ports::InternalError("Failed to assign embedding to a cluster");
   }
   return best_cluster;
 }
@@ -176,9 +179,11 @@ MiniBatchKMeans::Compute(const std::vector<EmbeddingReference>& embeddings,
     current_counts = cluster_counts;
     for (int i = 0; i < mini_batch_indices.size(); ++i) {
       int embedding_idx = mini_batch_indices[i];
-      int c = FindNearestCluster(embeddings[embedding_idx], centroids,
-                                 scorer.get(), dimension,
-                                 options.balance_penalty(), &current_counts);
+      ICING_ASSIGN_OR_RETURN(
+          int c,
+          FindNearestCluster(embeddings[embedding_idx], centroids, scorer.get(),
+                             dimension, options.balance_penalty(),
+                             &current_counts));
       batch_assignments[i] = c;
       current_counts[c]++;
     }
@@ -186,11 +191,6 @@ MiniBatchKMeans::Compute(const std::vector<EmbeddingReference>& embeddings,
     // Step 2: Update centroids
     for (int i = 0; i < mini_batch_indices.size(); ++i) {
       int c = batch_assignments[i];
-      if (c == -1) {
-        return absl_ports::InternalError(
-            "No cluster assigned to embedding. This should not happen.");
-      }
-
       int embedding_idx = mini_batch_indices[i];
       cluster_counts[c]++;
       float eta = 1.0f / static_cast<float>(cluster_counts[c]);
@@ -207,8 +207,9 @@ MiniBatchKMeans::Compute(const std::vector<EmbeddingReference>& embeddings,
   // Final assignment
   std::vector<int> partition_assignments(num_embeddings);
   for (int i = 0; i < num_embeddings; ++i) {
-    partition_assignments[i] =
-        FindNearestCluster(embeddings[i], centroids, scorer.get(), dimension);
+    ICING_ASSIGN_OR_RETURN(
+        partition_assignments[i],
+        FindNearestCluster(embeddings[i], centroids, scorer.get(), dimension));
   }
 
   return ClusteringResult{std::move(centroids),

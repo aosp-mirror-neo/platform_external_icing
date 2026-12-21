@@ -62,9 +62,12 @@ IcingDynamicTrie::Options CalculateTrieOptions(uint32_t hit_buffer_size) {
   // requirement has minimal resource impact.
   double scaling_factor =
       std::max(1.0, static_cast<double>(hit_buffer_size) / (100u << 10));
-  return IcingDynamicTrie::Options((200u << 10) * scaling_factor,
-                                   (200u << 10) * scaling_factor,
-                                   (1u << 20) * scaling_factor, 0);
+  return IcingDynamicTrie::Options(
+      /*max_nodes_in=*/static_cast<uint32_t>((200u << 10) * scaling_factor),
+      /*max_nexts_in=*/static_cast<uint32_t>((200u << 10) * scaling_factor),
+      /*max_suffixes_size_in=*/
+      static_cast<uint32_t>((1u << 20) * scaling_factor),
+      /*value_size_in=*/LiteIndexOptions::kLexiconValueSize);
 }
 
 }  // namespace

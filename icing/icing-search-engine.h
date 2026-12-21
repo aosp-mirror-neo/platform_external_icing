@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -78,6 +79,13 @@ namespace lib {
 // TODO(cassiewang) Top-level comments and links to design-doc.
 class IcingSearchEngine {
  public:
+  // The deletion_cutoff_timestamp_ms that GetDocumentChanges returns if no
+  // deletions after the requested timestamp are missing. No deletion is at or
+  // before it, so it is consistent with the meaning of the cutoff, and it is
+  // distinct from the default value of an unset field.
+  static constexpr int64_t kNoMissingDeletionsCutoffTimestampMs =
+      std::numeric_limits<int64_t>::min();
+
   // Note: It is only required to provide a pointer to a valid instance of
   // JniCache if this instance needs to perform reverse-jni calls. Users on
   // Linux and iOS should always provide a nullptr.
@@ -365,20 +373,32 @@ class IcingSearchEngine {
   // As a result, callers may receive deletions of documents they never saw,
   // and must tolerate them.
   //
-  // Deletions are only kept for a limited time, and may also be lost to data
-  // loss, so deletions after the timestamp in page_token may be missing. If
-  // so, deletion_cutoff_timestamp_ms is set in the response: deletions at or
-  // before it may be missing, and the caller should resync, e.g. by looking up
-  // every document it knows about. If it is unset, no deletions are missing.
+  // Missing deletions are always reported (except for the TODO below) through
+  // deletion_cutoff_timestamp_ms, which is always set in the response:
+  //   - If it is kNoMissingDeletionsCutoffTimestampMs, no deletions after the
+  //     timestamp in page_token are missing.
+  //   - If the cutoff is unknown (e.g. the DeletionStore failed to initialize
+  //     or needs its cutoff reset), it is the largest int64_t (INT64_MAX), i.e.
+  //     any deletion may be missing, and the caller should resync.
+  //   - Otherwise, deletions at or before it may be missing, and the caller
+  //     should resync, e.g. by looking up every document it knows about.
+  //
+  // Deletions can go missing because they are only kept for the time to live
+  // (IcingSearchEngineOptions.deletion_event_time_to_live_ms), or because they
+  // were lost to data loss. Deletions older than the time to live are never
+  // returned, even if they haven't been purged by Optimize yet. If any such
+  // deletions after the timestamp in page_token were skipped, the cutoff is at
+  // or after the newest of them.
   //
   // The same cutoff may be returned on later calls, but its missing deletions
   // only need to be handled once. Callers can remember the last cutoff they
   // handled and ignore it until a different one is returned.
   //
-  // TODO(b/592717561): deletion_cutoff_timestamp_ms may still be unset when
-  //   deletions are missing after a crash, Reset(), a wipe of lost data in
-  //   Initialize(), or when putting a deletion event fails but we still proceed
-  //   to delete the document (ignore_deletion_event_failure=true) (see
+  // TODO(b/592717561): deletion_cutoff_timestamp_ms may still be
+  //   kNoMissingDeletionsCutoffTimestampMs when deletions are missing after a
+  //   crash, Reset(), a wipe of lost data in Initialize(), or when putting a
+  //   deletion event fails but we still proceed to delete the document
+  //   (ignore_deletion_event_failure=true) (see
   //   ResetDeletionStoreCutoffIfNeeded()).
   //
   // Expired documents are returned as deletions too, but only once they are

@@ -106,7 +106,8 @@ TEST_F(IcingFilesystemTest, Grow) {
 
 TEST_F(IcingFilesystemTest, GrowUsingWrite) {
   IcingFilesystem filesystem;
-  const std::string foo_file_grow = temp_dir_ + "/foo_file_grow";
+  [[maybe_unused]] const std::string foo_file_grow =
+      temp_dir_ + "/foo_file_grow";
   const std::string foo_file_grow_with_write =
       temp_dir_ + "/foo_file_grow_with_write";
 

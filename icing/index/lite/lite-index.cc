@@ -94,7 +94,7 @@ LiteIndex::LiteIndex(const LiteIndex::Options& options,
     : hit_buffer_(*filesystem),
       hit_buffer_crc_(0),
       lexicon_(options.filename_base + "lexicon", MakeTrieRuntimeOptions(),
-               filesystem),
+               filesystem, options.lexicon_options.value_size),
       header_mmap_(false, MAP_SHARED),
       options_(options),
       filesystem_(filesystem) {}
@@ -786,7 +786,8 @@ libtextclassifier3::Status LiteIndex::OptimizeInto(
   {
     IcingDynamicTrie trie(
         absl_ports::StrCat(new_options.filename_base, "lexicon"),
-        MakeTrieRuntimeOptions(), filesystem_);
+        MakeTrieRuntimeOptions(), filesystem_,
+        new_options.lexicon_options.value_size);
     trie.Remove();
     filesystem_->DeleteFile(
         MakeHitBufferFilename(new_options.filename_base).c_str());

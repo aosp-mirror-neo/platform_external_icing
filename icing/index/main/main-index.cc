@@ -166,9 +166,10 @@ libtextclassifier3::Status MainIndex::Init() {
     runtime_options.set_storage_policy(
         IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc);
   }
-  main_lexicon_ = std::make_unique<IcingDynamicTrie>(
-      lexicon_file, runtime_options, icing_filesystem_);
   IcingDynamicTrie::Options lexicon_options;
+  main_lexicon_ = std::make_unique<IcingDynamicTrie>(
+      lexicon_file, runtime_options, icing_filesystem_,
+      lexicon_options.value_size);
   ICING_RETURN_IF_ERROR(main_lexicon_->CreateIfNotExist(lexicon_options));
   ICING_RETURN_IF_ERROR(main_lexicon_->Init());
   return libtextclassifier3::Status::OK;

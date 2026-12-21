@@ -95,14 +95,21 @@ message DocumentChangeResponseProto {
   // to IcingSearchEngine.GetDocumentChanges.
   optional PaginationToken next_page_token = 4;
 
-  // Only set if deletions after the requested page_token.last_sync_timestamp_ms
-  // may be missing, e.g. because they were purged after their time to live or
-  // lost to data loss. Deletions at or before deletion_cutoff_timestamp_ms may
-  // be missing; deletions after it are all returned.
+  // Always set. Deletions at or before deletion_cutoff_timestamp_ms may be
+  // missing, e.g. because they were purged after their time to live or lost to
+  // data loss; deletions after it are all returned.
   //
-  // If set, the caller may have missed deletions of documents it has seen, and
-  // should resync, e.g. by looking up every document it knows about. If unset,
-  // no deletions are missing.
+  // - If no deletions after the requested page_token.last_sync_timestamp_ms
+  //   are missing, it is the smallest int64 (INT64_MIN).
+  // - If Icing does not know the cutoff (e.g. its deletion storage failed to
+  //   initialize), it is the largest int64 (INT64_MAX), i.e. any deletion may
+  //   be missing, and the caller should resync.
+  // - Otherwise, the caller may have missed deletions of documents it has
+  //   seen, and should resync, e.g. by looking up every document it knows
+  //   about.
+  //
+  // Callers must check the value rather than whether the field is set. If the
+  // field is unset, callers should assume deletions may be missing.
   //
   // The same value may be returned on later requests, but its missing deletions
   // only need to be handled once. Callers can remember the last value they

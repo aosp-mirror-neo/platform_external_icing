@@ -90,7 +90,7 @@ message BlobProto {
 
 // BlobInfo holds information about a blob. It is used to store in the blob
 // info proto log file.
-// Next tag: 5
+// Next tag: 6
 message BlobInfoProto {
   // The blob handle that represents the blob.
   optional PropertyProto.BlobHandleProto blob_handle = 1;
@@ -106,4 +106,9 @@ message BlobInfoProto {
 
   // Optional caller-provided blob key, persisted as-is. See BlobKeyProto.
   optional BlobKeyProto blob_key = 4;
+
+  // Whether the blob was committed with a blob key. Not set by Icing: it is set
+  // by a caller that removes blob_key before passing blob infos on.
+  // TODO: b/595331928 - Move the blob_key removal into IcingSearchEngine.
+  optional bool is_encrypted = 5;
 }

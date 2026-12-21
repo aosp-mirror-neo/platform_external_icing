@@ -252,9 +252,9 @@ class IcingDynamicTrie : public IIcingStorage {
   }
 
   // Light-weight constructor. Real work happens in Create or Init.
-  IcingDynamicTrie(const std::string &filename_base,
-                   const RuntimeOptions &runtime_options,
-                   const IcingFilesystem *filesystem);
+  IcingDynamicTrie(const std::string& filename_base,
+                   const RuntimeOptions& runtime_options,
+                   const IcingFilesystem* filesystem, uint32_t value_size);
   ~IcingDynamicTrie() override;
 
   bool is_initialized() const { return is_initialized_; }
@@ -671,6 +671,14 @@ class IcingDynamicTrie : public IIcingStorage {
   const std::string deleted_bitmap_filename_;
   std::unique_ptr<IcingFlashBitmap> deleted_bitmap_;
   const IcingFilesystem *const filesystem_;
+
+  // Cached value size here. This will be used to validate with the value size
+  // stored in the header during initialization.
+  //
+  // Note: due to the legacy design of CreateIfNotExist(Options) and Init(),
+  //   there is no efficient way to validate it in Init() unless we cache it
+  //   here.
+  const uint32_t value_size_;
 };
 
 }  // namespace lib

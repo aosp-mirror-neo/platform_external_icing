@@ -207,7 +207,7 @@ DynamicTrieKeyMapper<T, Formatter>::DynamicTrieKeyMapper(
       trie_(file_prefix_,
             IcingDynamicTrie::RuntimeOptions().set_storage_policy(
                 IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc),
-            &icing_filesystem_) {}
+            &icing_filesystem_, /*value_size=*/sizeof(T)) {}
 
 template <typename T, typename Formatter>
 libtextclassifier3::Status DynamicTrieKeyMapper<T, Formatter>::Initialize(

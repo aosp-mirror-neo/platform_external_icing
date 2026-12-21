@@ -631,7 +631,7 @@ class SchemaStore {
   //   - FAILED_PRECONDITION if the schema hasn't been set yet
   //   - INVALID_ARGUMENT if |schema_type_id| is invalid
   libtextclassifier3::StatusOr<std::optional<int>> GetScorablePropertyIndex(
-      SchemaTypeId schema_type_id, std::string_view property_path) const;
+      SchemaTypeId schema_type_id, const std::string& property_path) const;
 
   // Returns the list of ScorablePropertyInfo for the given |schema_type_id|,
   // in lexicographical order of its property path.

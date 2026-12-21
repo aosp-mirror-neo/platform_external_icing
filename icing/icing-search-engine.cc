@@ -173,14 +173,6 @@ constexpr int kMaxUnsuccessfulInitAttempts = 5;
 // response.
 constexpr int kMaxDocumentChangesPerPage = 1000;
 
-// How long DeletionEvents are kept in the DeletionStore. DeletionEvents older
-// than this are purged on Optimize.
-//
-// TODO(b/568469091): Consider making this configurable through
-//   IcingSearchEngineOptions.
-constexpr int64_t kDeletionEventTimeToLiveMs =
-    int64_t{30} * 24 * 60 * 60 * 1000;  // 30 days
-
 // Populates OptimizePrepareResultProto with the intermediate optimization
 // result state from Stage 1 (Prepare).
 void PopulateOptimizePrepareResultProto(
@@ -196,6 +188,29 @@ void PopulateOptimizePrepareResultProto(
   for (std::string& file_name : blob_file_names_to_remove) {
     prepare_result_proto->add_blob_file_names_to_remove(std::move(file_name));
   }
+}
+
+// Returns options.deletion_event_time_to_live_ms() if it is positive. Otherwise,
+// logs a warning and returns the default value from the proto definition.
+int64_t GetDeletionEventTimeToLiveMs(const IcingSearchEngineOptions& options) {
+  int64_t time_to_live_ms = options.deletion_event_time_to_live_ms();
+  if (time_to_live_ms > 0) {
+    return time_to_live_ms;
+  }
+  int64_t default_time_to_live_ms =
+      IcingSearchEngineOptions::default_instance()
+          .deletion_event_time_to_live_ms();
+  ICING_LOG(WARNING) << "Invalid deletion_event_time_to_live_ms "
+                     << time_to_live_ms << ". Using the default of "
+                     << default_time_to_live_ms << " ms instead.";
+  return default_time_to_live_ms;
+}
+
+// Returns the deletion timestamp at or before which DeletionEvents are expired
+// at current_time_ms (see GetDeletionEventTimeToLiveMs).
+int64_t GetDeletionEventExpirationTimestampMs(
+    const IcingSearchEngineOptions& options, int64_t current_time_ms) {
+  return current_time_ms - GetDeletionEventTimeToLiveMs(options);
 }
 
 libtextclassifier3::Status ValidateResultSpec(
@@ -1436,10 +1451,18 @@ libtextclassifier3::Status IcingSearchEngine::OptimizeDeletionStore() {
   if (deletion_store_ == nullptr) {
     return libtextclassifier3::Status::OK;
   }
-  int64_t cutoff_timestamp_ms =
-      clock_->GetSystemTimeMilliseconds() - kDeletionEventTimeToLiveMs;
+  int64_t expiration_timestamp_ms = GetDeletionEventExpirationTimestampMs(
+      options_, clock_->GetSystemTimeMilliseconds());
+  // Purge by the retention policy (the time to live), not the cutoff. The
+  // cutoff is derived from what has been purged or lost: when Optimize purges
+  // deletions, it moves the cutoff forward to at least expiration_timestamp_ms.
+  // Passing the current cutoff would never purge anything new or move the
+  // cutoff forward.
+  //
+  // TODO(b/594454873): Also purge DeletionEvents that outlived their deleted
+  //   document's own TTL, once it is stored on the DeletionEvent.
   libtextclassifier3::Status status =
-      deletion_store_->Optimize(cutoff_timestamp_ms);
+      deletion_store_->Optimize(expiration_timestamp_ms);
   if (deletion_store_->is_initialized()) {
     // Optimize re-initializes deletion_store_, which may require its cutoff to
     // be reset, e.g. if the swapped-in DeletionStoreInfo can't be read.
@@ -2661,6 +2684,7 @@ DocumentChangeResponseProto IcingSearchEngine::GetDocumentChanges(
   }
 
   int64_t timestamp_ms = page_token.last_sync_timestamp_ms();
+  int64_t current_time_ms = clock_->GetSystemTimeMilliseconds();
 
   // Each source of changes returns its own page of changes, which are then
   // merged into a single page.
@@ -2668,8 +2692,7 @@ DocumentChangeResponseProto IcingSearchEngine::GetDocumentChanges(
   // Get added or updated documents.
   libtextclassifier3::StatusOr<DocumentChangeResult> added_or_updated_or =
       document_store_->GetAddedOrUpdatedDocuments(
-          timestamp_ms, schemas, kMaxDocumentChangesPerPage,
-          clock_->GetSystemTimeMilliseconds());
+          timestamp_ms, schemas, kMaxDocumentChangesPerPage, current_time_ms);
   if (!added_or_updated_or.ok()) {
     TransformStatus(added_or_updated_or.status(),
                     result_proto.mutable_status());
@@ -2685,14 +2708,59 @@ DocumentChangeResponseProto IcingSearchEngine::GetDocumentChanges(
     result_status->set_message("DeletionStore is not initialized.");
     return result_proto;
   }
+
+  int64_t expiration_timestamp_ms =
+      GetDeletionEventExpirationTimestampMs(options_, current_time_ms);
+
+  // Expired DeletionEvents may not have been purged by Optimize yet, so skip
+  // them here. The DeletionStore only returns deletions after the given
+  // timestamp, so asking for deletions after the expiration timestamp skips
+  // exactly the DeletionEvents that Optimize would purge. Only the deletion
+  // query is moved forward: the next page token is still computed from the
+  // caller's timestamp_ms.
+  //
+  // TODO(b/594454873): Also skip DeletionEvents that outlived their deleted
+  //   document's own TTL, once it is stored on the DeletionEvent. Those
+  //   aren't in deletion timestamp order, so they need to be filtered per
+  //   DeletionEvent rather than by moving the timestamp forward.
   libtextclassifier3::StatusOr<DocumentChangeResult> deleted_or =
-      deletion_store_->GetDocumentChanges(timestamp_ms, schemas,
-                                          kMaxDocumentChangesPerPage);
+      deletion_store_->GetDocumentChanges(
+          std::max(timestamp_ms, expiration_timestamp_ms), schemas,
+          kMaxDocumentChangesPerPage);
   if (!deleted_or.ok()) {
     TransformStatus(deleted_or.status(), result_proto.mutable_status());
     return result_proto;
   }
   results.push_back(std::move(deleted_or).ValueOrDie());
+  // Expired deletions after timestamp_ms were skipped above, so they are
+  // missing, just as if Optimize had already purged them. Find the newest one
+  // (in (timestamp_ms, expiration_timestamp_ms]) to report in the cutoff below.
+  // Using it rather than the expiration timestamp keeps the cutoff from moving
+  // with the clock on every call, and keeps it unset when nothing was skipped.
+  //
+  // Example, with a 30 day TTL and current time = day 100, so
+  // expiration_timestamp_ms = day 70:
+  //   - Caller synced recently, timestamp_ms = day 95 (the common case): the
+  //     expiration timestamp is before timestamp_ms, so there are no expired
+  //     deletions in the requested range. Nothing was skipped above, so this
+  //     returns nullopt.
+  //   - Caller last synced long ago, timestamp_ms = day 50, with deletions at
+  //     days 55, 65 and 80: the query above started after day 70 and only
+  //     returned day 80, skipping days 55 and 65. The range (day 50, day 70]
+  //     contains them, so this returns day 65.
+  //   - Same, but with no deletions in (day 50, day 70]: nothing was skipped,
+  //     so this returns nullopt.
+  libtextclassifier3::StatusOr<std::optional<int64_t>> last_expired_or =
+      deletion_store_->FindLastDeletionTimestampMs(
+          timestamp_ms, expiration_timestamp_ms, schemas);
+  if (!last_expired_or.ok()) {
+    TransformStatus(last_expired_or.status(), result_proto.mutable_status());
+    return result_proto;
+  }
+
+  std::optional<int64_t> last_expired_timestamp_ms =
+      std::move(last_expired_or).ValueOrDie();
+
   // Merge the results from the document store and deletion store so that only
   // the first kMaxDocumentChangesPerPage changes by operation timestamp are
   // returned.
@@ -2707,10 +2775,32 @@ DocumentChangeResponseProto IcingSearchEngine::GetDocumentChanges(
       BuildDocumentChangeResponse(merged_or.ValueOrDie(), timestamp_ms);
   // Deletions after the cutoff are all in the DeletionStore, so deletions after
   // timestamp_ms can only be missing if timestamp_ms is before the cutoff.
+  // Expired deletions that were skipped above are treated as missing, so
+  // the cutoff is moved forward to the newest of them.
+  //
+  // Continuing the example above, with timestamp_ms = day 50 and a
+  // DeletionStore cutoff of day 40 (from the last Optimize):
+  //   - last_expired_timestamp_ms = day 65: the cutoff becomes day 65, which is
+  //     after timestamp_ms, so the response reports it and the caller knows
+  //     that deletions at or before day 65 (i.e. days 55 and 65) may be
+  //     missing.
+  //   - last_expired_timestamp_ms = nullopt: the cutoff stays at day 40, which
+  //     is before timestamp_ms, so the response reports
+  //     kNoMissingDeletionsCutoffTimestampMs, since no deletions after day 50
+  //     are missing.
   int64_t deletion_cutoff_timestamp_ms = deletion_store_->cutoff_timestamp_ms();
-  if (timestamp_ms < deletion_cutoff_timestamp_ms) {
-    result_proto.set_deletion_cutoff_timestamp_ms(deletion_cutoff_timestamp_ms);
+  if (last_expired_timestamp_ms.has_value()) {
+    // Expired deletions are skipped in the results (but still present in the
+    // DeletionStore until Optimize).
+    deletion_cutoff_timestamp_ms =
+        std::max(deletion_cutoff_timestamp_ms, *last_expired_timestamp_ms);
   }
+  // Always set the field, so that callers check its value rather than its
+  // presence.
+  result_proto.set_deletion_cutoff_timestamp_ms(
+      timestamp_ms < deletion_cutoff_timestamp_ms
+          ? deletion_cutoff_timestamp_ms
+          : kNoMissingDeletionsCutoffTimestampMs);
   result_proto.mutable_status()->set_code(StatusProto::OK);
   return result_proto;
 }

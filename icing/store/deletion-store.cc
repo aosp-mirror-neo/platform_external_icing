@@ -709,7 +709,9 @@ libtextclassifier3::Status DeletionStore::VisitDeletionEvents(
 libtextclassifier3::Status DeletionStore::Optimize(int64_t timestamp_ms) {
   ICING_RETURN_IF_ERROR(CheckInitialized());
   ICING_RETURN_IF_ERROR(AppendMissingDeletionIndexEntriesIfNeeded());
-  int32_t timestamp_m = static_cast<int32_t>(timestamp_ms / kMillisPerMinute);
+  // Not narrowed to int32_t, since timestamp_ms may be far below the int32_t
+  // minute range, e.g. if the deletion event time-to-live is huge.
+  int64_t timestamp_m = timestamp_ms / kMillisPerMinute;
   const DeletionIndexEntry* entries_begin = deletion_index_->array();
   const DeletionIndexEntry* entries_end =
       entries_begin + deletion_index_->num_elements();
@@ -719,7 +721,7 @@ libtextclassifier3::Status DeletionStore::Optimize(int64_t timestamp_ms) {
   // timestamp_ms, so it should be purged.
   const DeletionIndexEntry* first_kept = std::lower_bound(
       entries_begin, entries_end, timestamp_m,
-      [](const DeletionIndexEntry& index_entry, int32_t target_m) {
+      [](const DeletionIndexEntry& index_entry, int64_t target_m) {
         return index_entry.deletion_timestamp_m() < target_m;
       });
   // Entries with deletion_timestamp_m == timestamp_m may have been deleted

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -416,6 +417,92 @@ TEST_F(MiniBatchKMeansTest, TimeoutTest) {
   // We expect it to stop before starting any iterations because the timer
   // already exceeds the timeout.
   EXPECT_EQ(result.actual_iterations, 0);
+}
+
+TEST_F(MiniBatchKMeansTest, OverflowingFiniteEmbeddingsReturnsError) {
+  std::vector<float> data = {1.0e20f, -1.0e20f};
+  std::vector<EmbeddingReference> embeddings(2);
+  embeddings[0].float_vector = &data[0];
+  embeddings[1].float_vector = &data[1];
+
+  MiniBatchKMeansOptions options;
+  options.set_target_cluster_size(10);  // k = 1
+  options.set_mini_batch_size(4);
+  options.set_min_num_iterations(5);
+  options.set_random_seed(123);
+
+  EXPECT_THAT(
+      MiniBatchKMeans::Compute(embeddings, /*dimension=*/1, options, &clock_),
+      StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+               HasSubstr("Failed to assign embedding to a cluster")));
+}
+
+TEST_F(MiniBatchKMeansTest, NanAndInfEmbeddingsReturnsError) {
+  for (float bad_value : {std::numeric_limits<float>::quiet_NaN(),
+                          std::numeric_limits<float>::infinity()}) {
+    std::vector<float> data = {bad_value, 1.0f};
+    std::vector<EmbeddingReference> embeddings(2);
+    embeddings[0].float_vector = &data[0];
+    embeddings[1].float_vector = &data[1];
+
+    MiniBatchKMeansOptions options;
+    options.set_target_cluster_size(10);  // k = 1
+    options.set_mini_batch_size(4);
+    options.set_min_num_iterations(5);
+    options.set_random_seed(123);
+
+    EXPECT_THAT(
+        MiniBatchKMeans::Compute(embeddings, /*dimension=*/1, options, &clock_),
+        StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+                 HasSubstr("Failed to assign embedding to a cluster")));
+  }
+}
+
+TEST_F(MiniBatchKMeansTest, FinalAssignmentOverflowReturnsError) {
+  std::vector<float> data = {1.0e20f, -1.0e20f};
+  std::vector<EmbeddingReference> embeddings(2);
+  embeddings[0].float_vector = &data[0];
+  embeddings[1].float_vector = &data[1];
+
+  MiniBatchKMeansOptions options;
+  options.set_target_cluster_size(10);  // k = 1
+  options.set_mini_batch_size(2);
+  options.set_min_num_iterations(5);
+  options.set_timeout_ms(5);
+  options.set_random_seed(123);
+
+  // Force 0 training iterations so Step 1 is skipped and only Final Assignment
+  // runs.
+  FakeClock fake_clock;
+  fake_clock.SetTimerElapsedMilliseconds(10);
+
+  EXPECT_THAT(MiniBatchKMeans::Compute(embeddings, /*dimension=*/1, options,
+                                       &fake_clock),
+              StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+                       HasSubstr("Failed to assign embedding to a cluster")));
+}
+
+TEST_F(MiniBatchKMeansTest, ScoreEqualToFloatMaxSucceeds) {
+  std::vector<float> data = {0.0f, 1.0f};
+  std::vector<EmbeddingReference> embeddings(2);
+  embeddings[0].float_vector = &data[0];
+  embeddings[1].float_vector = &data[1];
+
+  MiniBatchKMeansOptions options;
+  options.set_target_cluster_size(10);  // k = 1
+  options.set_mini_batch_size(2);
+  options.set_min_num_iterations(1);
+  options.set_sampling_ratio(0.5f);
+  options.set_balance_penalty(std::numeric_limits<float>::max());
+  options.set_random_seed(123);
+
+  ICING_ASSERT_OK_AND_ASSIGN(
+      auto result,
+      MiniBatchKMeans::Compute(embeddings, /*dimension=*/1, options, &clock_));
+  EXPECT_THAT(result.centroids, SizeIs(1));
+  EXPECT_THAT(result.partition_assignments, SizeIs(2));
+  EXPECT_EQ(result.partition_assignments[0], 0);
+  EXPECT_EQ(result.partition_assignments[1], 0);
 }
 
 }  // namespace

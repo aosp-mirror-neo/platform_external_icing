@@ -202,7 +202,6 @@ BackupSchemaProducer::Produce(
   }
 
   SchemaProto backup_schema(schema);
-  std::unordered_map<std::string_view, int> type_indexed_property_count;
   for (int i : invalid_type_indices) {
     SchemaTypeConfigProto* type = backup_schema.mutable_types(i);
 

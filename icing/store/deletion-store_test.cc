@@ -1277,6 +1277,25 @@ TEST_F(DeletionStoreTest, OptimizeWithNothingToPurge) {
               IsOkAndHolds(ElementsAre(EqualsProto(event1))));
 }
 
+TEST_F(DeletionStoreTest, OptimizeWithTimestampBelowInt32MinuteRange) {
+  DeletionEvent event1 = CreateDeletionEvent(
+      "uri1", "schema", /*deletion_timestamp_ms=*/2 * kMillisPerMinute,
+      /*update_timestamp_ms=*/1 * kMillisPerMinute);
+  ICING_ASSERT_OK_AND_ASSIGN(DeletionStore::CreateResult create_result,
+                             CreateStore());
+  DeletionStore* deletion_store = create_result.deletion_store.get();
+  ICING_ASSERT_OK(deletion_store->Put(event1));
+
+  // A timestamp whose minute count doesn't fit in int32_t, e.g. the cutoff for
+  // a huge deletion event time-to-live, must not wrap around to a large
+  // positive minute count and purge everything.
+  ICING_ASSERT_OK(deletion_store->Optimize(
+      /*timestamp_ms=*/-9221672036854775807));
+  EXPECT_THAT(deletion_store->Get(/*timestamp_ms=*/1 * kMillisPerMinute,
+                                  /*schemas=*/{}),
+              IsOkAndHolds(ElementsAre(EqualsProto(event1))));
+}
+
 TEST_F(DeletionStoreTest, OptimizePurgesEventsDeletedAtOrBeforeTimestamp) {
   DeletionEvent event1 = CreateDeletionEvent(
       "uri1", "schema", /*deletion_timestamp_ms=*/1 * kMillisPerMinute,

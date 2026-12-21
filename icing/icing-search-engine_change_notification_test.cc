@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -49,9 +50,11 @@ namespace lib {
 namespace {
 
 using ::icing::lib::portable_equals_proto::EqualsProto;
+using ::testing::Contains;
 using ::testing::Eq;
 using ::testing::Gt;
 using ::testing::IsEmpty;
+using ::testing::Not;
 using ::testing::SizeIs;
 
 using DocumentChangeSetProto =
@@ -138,7 +141,8 @@ DocumentChangeSetProto CreateChangeSet(
 }
 
 // Creates an OK DocumentChangeResponseProto with change_sets, in order, no more
-// changes, and a next page token at last_sync_timestamp_ms.
+// changes, a next page token at last_sync_timestamp_ms, and no missing
+// deletions.
 DocumentChangeResponseProto CreateExpectedResponse(
     std::vector<DocumentChangeSetProto> change_sets,
     int64_t last_sync_timestamp_ms) {
@@ -150,6 +154,8 @@ DocumentChangeResponseProto CreateExpectedResponse(
   response.set_has_more_changes(false);
   response.mutable_next_page_token()->set_last_sync_timestamp_ms(
       last_sync_timestamp_ms);
+  response.set_deletion_cutoff_timestamp_ms(
+      IcingSearchEngine::kNoMissingDeletionsCutoffTimestampMs);
   return response;
 }
 
@@ -659,6 +665,104 @@ TEST_F(IcingSearchEngineChangeNotificationTest,
                   /*last_sync_timestamp_ms=*/200)));
 }
 
+TEST_F(IcingSearchEngineChangeNotificationTest,
+       OptimizePurgesDeletionsOlderThanTimeToLive) {
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  options.set_deletion_event_time_to_live_ms(100);
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+
+  ASSERT_THAT(PutAt(icing.get(), "ns", "old", "Email", 10).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "cutoff", "Email", 20).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "new", "Email", 30).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "alive", "Email", 40).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "old", 150).status(), ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "cutoff", 200).status(), ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "new", 250).status(), ProtoIsOk());
+
+  // Optimize at 300 purges deletions at or before 300 - 100 = 200, and keeps
+  // the newer ones.
+  fake_clock_->SetSystemTimeMilliseconds(300);
+  ASSERT_THAT(icing->Optimize().status(), ProtoIsOk());
+  DocumentChangeResponseProto expected = CreateExpectedResponse(
+      {CreateChangeSet("ns", "Email", {{"alive", 40}, {"new", 250}})},
+      /*last_sync_timestamp_ms=*/250);
+  expected.set_deletion_cutoff_timestamp_ms(200);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(0)),
+              EqualsProto(expected));
+}
+
+TEST_F(IcingSearchEngineChangeNotificationTest,
+       OptimizeKeepsDeletionsWithinDefaultTimeToLive) {
+  constexpr int64_t kFourteenDaysMs = int64_t{14} * 24 * 60 * 60 * 1000;
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  ASSERT_THAT(options.deletion_event_time_to_live_ms(), Eq(kFourteenDaysMs));
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+
+  ASSERT_THAT(PutAt(icing.get(), "ns", "old", "Email", 10).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "new", "Email", 20).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "old", 100).status(), ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "new", 200).status(), ProtoIsOk());
+
+  // Optimize exactly 14 days after the first deletion purges it, but keeps
+  // the second one.
+  fake_clock_->SetSystemTimeMilliseconds(100 + kFourteenDaysMs);
+  ASSERT_THAT(icing->Optimize().status(), ProtoIsOk());
+  DocumentChangeResponseProto expected = CreateExpectedResponse(
+      {CreateChangeSet("ns", "Email", {{"new", 200}})},
+      /*last_sync_timestamp_ms=*/200);
+  expected.set_deletion_cutoff_timestamp_ms(100);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(0)),
+              EqualsProto(expected));
+}
+
+class IcingSearchEngineChangeNotificationNonPositiveTimeToLiveTest
+    : public IcingSearchEngineChangeNotificationTest,
+      public ::testing::WithParamInterface<int64_t> {};
+
+TEST_P(IcingSearchEngineChangeNotificationNonPositiveTimeToLiveTest,
+       OptimizeUsesDefaultTimeToLive) {
+  constexpr int64_t kFourteenDaysMs = int64_t{14} * 24 * 60 * 60 * 1000;
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  options.set_deletion_event_time_to_live_ms(GetParam());
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+
+  ASSERT_THAT(PutAt(icing.get(), "ns", "old", "Email", 10).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "new", "Email", 20).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "old", 100).status(), ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "new", 200).status(), ProtoIsOk());
+
+  // The non-positive time to live falls back to the default of 14 days, so
+  // Optimize exactly 14 days after the first deletion purges it, but keeps
+  // the second one.
+  fake_clock_->SetSystemTimeMilliseconds(100 + kFourteenDaysMs);
+  ASSERT_THAT(icing->Optimize().status(), ProtoIsOk());
+  DocumentChangeResponseProto expected = CreateExpectedResponse(
+      {CreateChangeSet("ns", "Email", {{"new", 200}})},
+      /*last_sync_timestamp_ms=*/200);
+  expected.set_deletion_cutoff_timestamp_ms(100);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(0)),
+              EqualsProto(expected));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    IcingSearchEngineChangeNotificationNonPositiveTimeToLiveTest,
+    IcingSearchEngineChangeNotificationNonPositiveTimeToLiveTest,
+    ::testing::Values(0, -1, std::numeric_limits<int64_t>::min()));
+
 TEST_F(IcingSearchEngineChangeNotificationTest, Pagination) {
   std::unique_ptr<IcingSearchEngine> icing =
       CreateIcing(GetDefaultIcingOptions());
@@ -760,7 +864,7 @@ TEST_F(IcingSearchEngineChangeNotificationTest,
 }
 
 TEST_F(IcingSearchEngineChangeNotificationTest,
-       DeletionCutoffIsUnsetWhenNoDeletionsAreMissing) {
+       DeletionCutoffIsSentinelWhenNoDeletionsAreMissing) {
   std::unique_ptr<IcingSearchEngine> icing =
       CreateIcing(GetDefaultIcingOptions());
   ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
@@ -772,15 +876,15 @@ TEST_F(IcingSearchEngineChangeNotificationTest,
   DocumentChangeResponseProto response =
       icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(0));
   ASSERT_THAT(response.status(), ProtoIsOk());
-  EXPECT_FALSE(response.has_deletion_cutoff_timestamp_ms());
+  EXPECT_THAT(response.deletion_cutoff_timestamp_ms(),
+              Eq(IcingSearchEngine::kNoMissingDeletionsCutoffTimestampMs));
 }
 
 TEST_F(IcingSearchEngineChangeNotificationTest,
        OptimizeSetsDeletionCutoffAfterTimeToLive) {
-  // Must match kDeletionEventTimeToLiveMs in icing-search-engine.cc.
-  constexpr int64_t kTimeToLiveMs = int64_t{30} * 24 * 60 * 60 * 1000;
-  std::unique_ptr<IcingSearchEngine> icing =
-      CreateIcing(GetDefaultIcingOptions());
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  const int64_t kTimeToLiveMs = options.deletion_event_time_to_live_ms();
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
   ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
   ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
   ASSERT_THAT(PutAt(icing.get(), "ns", "uri", "Email", 1000).status(),
@@ -801,7 +905,201 @@ TEST_F(IcingSearchEngineChangeNotificationTest,
   // Callers that synced after the cutoff can't have missed any deletions.
   response = icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(3000));
   ASSERT_THAT(response.status(), ProtoIsOk());
-  EXPECT_FALSE(response.has_deletion_cutoff_timestamp_ms());
+  EXPECT_THAT(response.deletion_cutoff_timestamp_ms(),
+              Eq(IcingSearchEngine::kNoMissingDeletionsCutoffTimestampMs));
+}
+
+TEST_F(IcingSearchEngineChangeNotificationTest,
+       ExpiredDeletionIsNotReturnedBeforeOptimize) {
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  const int64_t kTimeToLiveMs = options.deletion_event_time_to_live_ms();
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "expired", "Email", 1000).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "recent", "Email", 1500).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "expired", 2000).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "recent", 4000).status(),
+              ProtoIsOk());
+
+  // The deletion of "expired" is older than the time to live, but hasn't been
+  // purged by Optimize yet. It isn't returned anyway, and callers that synced
+  // before it may have missed it.
+  fake_clock_->SetSystemTimeMilliseconds(kTimeToLiveMs + 3000);
+  DocumentChangeResponseProto expected = CreateExpectedResponse(
+      {CreateChangeSet("ns", "Email", {{"recent", 4000}})},
+      /*last_sync_timestamp_ms=*/4000);
+  expected.set_deletion_cutoff_timestamp_ms(2000);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(1000)),
+              EqualsProto(expected));
+
+  // Callers that synced after the expired deletion can't have missed it.
+  DocumentChangeResponseProto expected_after_cutoff = CreateExpectedResponse(
+      {CreateChangeSet("ns", "Email", {{"recent", 4000}})},
+      /*last_sync_timestamp_ms=*/4000);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(2000)),
+              EqualsProto(expected_after_cutoff));
+
+  // Optimize purges the expired deletion and moves the DeletionStore's cutoff
+  // to the expiration timestamp, but returns the same changes.
+  ASSERT_THAT(icing->Optimize().status(), ProtoIsOk());
+  expected.set_deletion_cutoff_timestamp_ms(3000);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(1000)),
+              EqualsProto(expected));
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(3000)),
+              EqualsProto(expected_after_cutoff));
+}
+
+TEST_F(IcingSearchEngineChangeNotificationTest,
+       DeletionIsReturnedUntilItExpires) {
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  const int64_t kTimeToLiveMs = options.deletion_event_time_to_live_ms();
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "uri", "Email", 1000).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "uri", 2000).status(), ProtoIsOk());
+
+  // Just before the time to live has passed, the deletion is returned, and
+  // nothing is missing.
+  fake_clock_->SetSystemTimeMilliseconds(kTimeToLiveMs + 1999);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(1000)),
+              EqualsProto(CreateExpectedResponse(
+                  {CreateChangeSet("ns", "Email", {{"uri", 2000}})},
+                  /*last_sync_timestamp_ms=*/2000)));
+
+  // Once the time to live has passed, the deletion is expired and missing.
+  fake_clock_->SetSystemTimeMilliseconds(kTimeToLiveMs + 2000);
+  DocumentChangeResponseProto expected =
+      CreateExpectedResponse({}, /*last_sync_timestamp_ms=*/1000);
+  expected.set_deletion_cutoff_timestamp_ms(2000);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(1000)),
+              EqualsProto(expected));
+}
+
+TEST_F(IcingSearchEngineChangeNotificationTest,
+       ExpiredDeletionCutoffDoesNotMoveWithClock) {
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  const int64_t kTimeToLiveMs = options.deletion_event_time_to_live_ms();
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "email", "Email", 1000).status(),
+              ProtoIsOk());
+  ASSERT_THAT(PutAt(icing.get(), "ns", "message", "Message", 1500).status(),
+              ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "email", 2000).status(), ProtoIsOk());
+  ASSERT_THAT(DeleteAt(icing.get(), "ns", "message", 2500).status(),
+              ProtoIsOk());
+
+  // A quiet caller polls with the same token, which doesn't move since no
+  // changes are returned. The cutoff is the newest expired deletion, so it
+  // stays the same as the clock moves on, and the caller only has to handle it
+  // once.
+  DocumentChangeResponseProto expected =
+      CreateExpectedResponse({}, /*last_sync_timestamp_ms=*/1000);
+  expected.set_deletion_cutoff_timestamp_ms(2500);
+  fake_clock_->SetSystemTimeMilliseconds(kTimeToLiveMs + 3000);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(1000)),
+              EqualsProto(expected));
+  fake_clock_->SetSystemTimeMilliseconds(kTimeToLiveMs +
+                                         5 * 24 * 60 * 60 * 1000);
+  EXPECT_THAT(icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(1000)),
+              EqualsProto(expected));
+
+  // Only expired deletions of the requested schema types count.
+  expected.set_deletion_cutoff_timestamp_ms(2000);
+  EXPECT_THAT(
+      icing->GetDocumentChanges(/*schemas=*/{"Email"}, MakePageToken(1000)),
+      EqualsProto(expected));
+}
+
+TEST_F(IcingSearchEngineChangeNotificationTest,
+       PaginationSkipsExpiredDeletions) {
+  IcingSearchEngineOptions options = GetDefaultIcingOptions();
+  const int64_t kTimeToLiveMs = options.deletion_event_time_to_live_ms();
+  std::unique_ptr<IcingSearchEngine> icing = CreateIcing(options);
+  ASSERT_THAT(icing->Initialize().status(), ProtoIsOk());
+  ASSERT_THAT(icing->SetSchema(CreateSchema()).status(), ProtoIsOk());
+
+  // More expired and unexpired deletions than fit in a single page, so that
+  // the expired ones would fill the first page if they weren't skipped.
+  constexpr int kNumDeletions = 1200;
+  for (int i = 0; i < 2 * kNumDeletions; ++i) {
+    ASSERT_THAT(PutAt(icing.get(), "ns", "uri" + std::to_string(i), "Email",
+                      /*timestamp_ms=*/i + 1)
+                    .status(),
+                ProtoIsOk());
+  }
+  // Interleave the expired deletions with documents that stay alive, so that
+  // pages merge added documents from before the expiration with deletions
+  // from after it.
+  constexpr int64_t kExpiredDeletionsStartMs = 10000;
+  for (int i = 0; i < kNumDeletions; ++i) {
+    ASSERT_THAT(DeleteAt(icing.get(), "ns", "uri" + std::to_string(i),
+                         /*timestamp_ms=*/kExpiredDeletionsStartMs + 2 * i)
+                    .status(),
+                ProtoIsOk());
+    ASSERT_THAT(PutAt(icing.get(), "ns", "live" + std::to_string(i), "Email",
+                      /*timestamp_ms=*/kExpiredDeletionsStartMs + 2 * i + 1)
+                    .status(),
+                ProtoIsOk());
+  }
+  constexpr int64_t kLastExpiredDeletionMs =
+      kExpiredDeletionsStartMs + 2 * (kNumDeletions - 1);
+  constexpr int64_t kExpirationTimestampMs = 20000;
+  constexpr int64_t kUnexpiredDeletionsStartMs = 30000;
+  for (int i = kNumDeletions; i < 2 * kNumDeletions; ++i) {
+    ASSERT_THAT(DeleteAt(icing.get(), "ns", "uri" + std::to_string(i),
+                         /*timestamp_ms=*/kUnexpiredDeletionsStartMs + i)
+                    .status(),
+                ProtoIsOk());
+  }
+  fake_clock_->SetSystemTimeMilliseconds(kTimeToLiveMs +
+                                         kExpirationTimestampMs);
+
+  std::unordered_set<std::string> seen_uris;
+  int num_pages = 0;
+  DocumentChangeResponseProto::PaginationToken page_token = MakePageToken(0);
+  DocumentChangeResponseProto response;
+  do {
+    response = icing->GetDocumentChanges(/*schemas=*/{}, page_token);
+    ASSERT_THAT(response.status(), ProtoIsOk());
+    int64_t previous_timestamp_ms = page_token.last_sync_timestamp_ms();
+    if (previous_timestamp_ms < kLastExpiredDeletionMs) {
+      // Pages that start before the newest expired deletion may have missed
+      // expired deletions, and all report the same cutoff.
+      EXPECT_THAT(response.deletion_cutoff_timestamp_ms(),
+                  Eq(kLastExpiredDeletionMs));
+    } else {
+      EXPECT_THAT(response.deletion_cutoff_timestamp_ms(),
+                  Eq(IcingSearchEngine::kNoMissingDeletionsCutoffTimestampMs));
+    }
+    ASSERT_THAT(response.document_change_sets(), SizeIs(1));
+    for (const auto& token : response.document_change_sets(0).change_tokens()) {
+      // Every live document and unexpired deletion is returned exactly once, in
+      // timestamp order. No expired deletion is returned.
+      EXPECT_TRUE(seen_uris.insert(token.uri()).second) << token.uri();
+      EXPECT_THAT(token.operation_timestamp_ms(), Gt(previous_timestamp_ms));
+      previous_timestamp_ms = token.operation_timestamp_ms();
+    }
+    page_token = response.next_page_token();
+    ++num_pages;
+  } while (response.has_more_changes());
+
+  EXPECT_THAT(seen_uris, SizeIs(2 * kNumDeletions));
+  for (int i = 0; i < kNumDeletions; ++i) {
+    EXPECT_THAT(seen_uris, Not(Contains("uri" + std::to_string(i))));
+    EXPECT_THAT(seen_uris, Contains("live" + std::to_string(i)));
+    EXPECT_THAT(seen_uris, Contains("uri" + std::to_string(kNumDeletions + i)));
+  }
+  EXPECT_THAT(num_pages, Gt(2));
+  EXPECT_THAT(page_token.last_sync_timestamp_ms(),
+              Eq(kUnexpiredDeletionsStartMs + 2 * kNumDeletions - 1));
 }
 
 TEST_F(IcingSearchEngineChangeNotificationTest,
@@ -837,7 +1135,8 @@ TEST_F(IcingSearchEngineChangeNotificationTest,
 
   response = icing->GetDocumentChanges(/*schemas=*/{}, MakePageToken(20));
   ASSERT_THAT(response.status(), ProtoIsOk());
-  EXPECT_FALSE(response.has_deletion_cutoff_timestamp_ms());
+  EXPECT_THAT(response.deletion_cutoff_timestamp_ms(),
+              Eq(IcingSearchEngine::kNoMissingDeletionsCutoffTimestampMs));
 }
 
 }  // namespace

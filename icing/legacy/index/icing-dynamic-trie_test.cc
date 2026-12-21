@@ -47,6 +47,7 @@ namespace {
 using testing::ContainerEq;
 using testing::ElementsAre;
 using testing::Eq;
+using testing::HasSubstr;
 using testing::IsEmpty;
 using testing::Not;
 using testing::SizeIs;
@@ -130,9 +131,10 @@ constexpr uint32_t kCommonEnglishWordArrayLen =
 TEST_F(IcingDynamicTrieTest, Simple) {
   // Test simple key insertions.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   for (uint32_t i = 0; i < kNumKeys; i++) {
@@ -158,12 +160,13 @@ TEST_F(IcingDynamicTrieTest, Simple) {
 TEST_F(IcingDynamicTrieTest, Init) {
   // Test create/init behavior.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
+                        &filesystem, options.value_size);
   EXPECT_FALSE(trie.is_initialized());
   EXPECT_THAT(trie.Init(), Not(IsOk()));
 
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   EXPECT_THAT(trie.Init(), IsOk());
   EXPECT_TRUE(trie.is_initialized());
 }
@@ -171,9 +174,10 @@ TEST_F(IcingDynamicTrieTest, Init) {
 TEST_F(IcingDynamicTrieTest, Iterator) {
   // Test iterator.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   for (uint32_t i = 0; i < kNumKeys; i++) {
@@ -281,9 +285,10 @@ TEST_F(IcingDynamicTrieTest, Iterator) {
 TEST_F(IcingDynamicTrieTest, IteratorReverse) {
   // Test iterator.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   for (uint32_t i = 0; i < kNumKeys; i++) {
@@ -391,9 +396,10 @@ TEST_F(IcingDynamicTrieTest, IteratorReverse) {
 
 TEST_F(IcingDynamicTrieTest, IteratorLoadTest) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   std::default_random_engine random;
@@ -436,13 +442,15 @@ TEST_F(IcingDynamicTrieTest, IteratorLoadTest) {
 TEST_F(IcingDynamicTrieTest, Persistence) {
   // Test persistence on the English dictionary.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   {
     // Test with a trie including strings in words. Test will fail if
     // words are not unique.
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     EXPECT_THAT(trie.Init(), Not(IsOk()));
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     for (uint32_t i = 0; i < kCommonEnglishWordArrayLen; i++) {
@@ -455,7 +463,8 @@ TEST_F(IcingDynamicTrieTest, Persistence) {
 
   {
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_THAT(trie.Init(), IsOk());
     EXPECT_THAT(trie.size(), IsOkAndHolds(0U));
 
@@ -469,7 +478,8 @@ TEST_F(IcingDynamicTrieTest, Persistence) {
 
   {
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_THAT(trie.Init(), IsOk());
 
     // Make sure we can find everything with the right value.
@@ -495,15 +505,17 @@ TEST_F(IcingDynamicTrieTest, Persistence) {
 TEST_F(IcingDynamicTrieTest, PersistenceShared) {
   // Test persistence on the English dictionary.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie::RuntimeOptions ropt;
 
   {
     // Test with a trie including strings in words. Test will fail if
     // words are not unique.
     ropt.storage_policy = IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc;
-    IcingDynamicTrie trie(trie_files_prefix_, ropt, &filesystem);
+    IcingDynamicTrie trie(trie_files_prefix_, ropt, &filesystem,
+                          options.value_size);
     EXPECT_THAT(trie.Init(), Not(IsOk()));
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     uint32_t next_reopen = kCommonEnglishWordArrayLen / 16;
@@ -532,7 +544,8 @@ TEST_F(IcingDynamicTrieTest, PersistenceShared) {
       DLOG(INFO) << "Opening with explicit flush";
       ropt.storage_policy = IcingDynamicTrie::RuntimeOptions::kExplicitFlush;
     }
-    IcingDynamicTrie trie(trie_files_prefix_, ropt, &filesystem);
+    IcingDynamicTrie trie(trie_files_prefix_, ropt, &filesystem,
+                          options.value_size);
     ASSERT_THAT(trie.Init(), IsOk());
 
     // Make sure we can find everything with the right value.
@@ -556,7 +569,8 @@ TEST_F(IcingDynamicTrieTest, PersistenceShared) {
 
   // Clear and re-open.
   ropt.storage_policy = IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc;
-  IcingDynamicTrie trie(trie_files_prefix_, ropt, &filesystem);
+  IcingDynamicTrie trie(trie_files_prefix_, ropt, &filesystem,
+                        options.value_size);
   ASSERT_THAT(trie.Init(), IsOk());
   ICING_ASSERT_OK(trie.Clear());
   trie.Close();
@@ -565,11 +579,13 @@ TEST_F(IcingDynamicTrieTest, PersistenceShared) {
 
 TEST_F(IcingDynamicTrieTest, UpdateCrc) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie::RuntimeOptions runtime_options;
   runtime_options.storage_policy =
       IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc;
-  IcingDynamicTrie trie_one(trie_files_prefix_, runtime_options, &filesystem);
-  ASSERT_THAT(trie_one.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+  IcingDynamicTrie trie_one(trie_files_prefix_, runtime_options, &filesystem,
+                            options.value_size);
+  ASSERT_THAT(trie_one.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie_one.Init(), IsOk());
 
   // Initial Crcs of the various storages are 0. However, the crc of the header
@@ -591,11 +607,13 @@ TEST_F(IcingDynamicTrieTest, UpdateCrc) {
 
 TEST_F(IcingDynamicTrieTest, GetCrcDoesntPreserveContent) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie::RuntimeOptions runtime_options;
   runtime_options.storage_policy =
       IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc;
-  IcingDynamicTrie trie_one(trie_files_prefix_, runtime_options, &filesystem);
-  ASSERT_THAT(trie_one.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+  IcingDynamicTrie trie_one(trie_files_prefix_, runtime_options, &filesystem,
+                            options.value_size);
+  ASSERT_THAT(trie_one.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie_one.Init(), IsOk());
 
   // Initial Crcs of the various storages are 0. However, the crc of the header
@@ -635,7 +653,8 @@ TEST_F(IcingDynamicTrieTest, GetCrcDoesntPreserveContent) {
   // 1. Init will return true
   // 2. GetCrc will return the crc of the original (empty) trie.
   // 3. Find will return false.
-  IcingDynamicTrie trie_two(trie_files_prefix_, runtime_options, &filesystem);
+  IcingDynamicTrie trie_two(trie_files_prefix_, runtime_options, &filesystem,
+                            options.value_size);
   EXPECT_THAT(trie_two.Init(), IsOk());
   EXPECT_THAT(trie_two.GetCrc(), IsOkAndHolds(initial_crc));
   EXPECT_FALSE(trie_two.Find("foo", &val_out));
@@ -643,11 +662,13 @@ TEST_F(IcingDynamicTrieTest, GetCrcDoesntPreserveContent) {
 
 TEST_F(IcingDynamicTrieTest, UpdateCrcPreservesNewContent) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie::RuntimeOptions runtime_options;
   runtime_options.storage_policy =
       IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc;
-  IcingDynamicTrie trie_one(trie_files_prefix_, runtime_options, &filesystem);
-  ASSERT_THAT(trie_one.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+  IcingDynamicTrie trie_one(trie_files_prefix_, runtime_options, &filesystem,
+                            options.value_size);
+  ASSERT_THAT(trie_one.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie_one.Init(), IsOk());
 
   // Initial Crcs of the various storages are 0. However, the crc of the header
@@ -671,7 +692,8 @@ TEST_F(IcingDynamicTrieTest, UpdateCrcPreservesNewContent) {
 
   // Create a second trie. It should init successfully, have the same crc as
   // the first trie and hold the same value for "foo".
-  IcingDynamicTrie trie_two(trie_files_prefix_, runtime_options, &filesystem);
+  IcingDynamicTrie trie_two(trie_files_prefix_, runtime_options, &filesystem,
+                            options.value_size);
   EXPECT_THAT(trie_two.Init(), IsOk());
   EXPECT_THAT(trie_two.GetCrc(), IsOkAndHolds(updated_crc));
   EXPECT_TRUE(trie_two.Find("foo", &val_out));
@@ -680,10 +702,12 @@ TEST_F(IcingDynamicTrieTest, UpdateCrcPreservesNewContent) {
 
 TEST_F(IcingDynamicTrieTest, Sync) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   {
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     for (uint32_t i = 0; i < kNumKeys; i++) {
@@ -710,7 +734,8 @@ TEST_F(IcingDynamicTrieTest, Sync) {
 
   {
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_THAT(trie.Init(), IsOk());
 
     for (uint32_t i = 0; i < kNumKeys; i++) {
@@ -728,20 +753,23 @@ TEST_F(IcingDynamicTrieTest, Sync) {
 TEST_F(IcingDynamicTrieTest, LimitsZero) {
   // Don't crash if we set limits to 0.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options(/*max_nodes_in=*/0, /*max_nexts_in=*/0,
+                                    /*max_suffixes_size_in=*/0,
+                                    /*value_size_in=*/0);
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  EXPECT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options(0, 0, 0, 0)),
-              Not(IsOk()));
+                        &filesystem, options.value_size);
+  EXPECT_THAT(trie.CreateIfNotExist(options), Not(IsOk()));
 }
 
 TEST_F(IcingDynamicTrieTest, LimitsSmall) {
   // Test limits with a few keys.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options(/*max_nodes_in=*/10, /*max_nexts_in=*/300,
+                                    /*max_suffixes_size_in=*/30,
+                                    /*value_size_in=*/sizeof(uint32_t));
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(
-                  IcingDynamicTrie::Options(10, 300, 30, sizeof(uint32_t))),
-              IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   ASSERT_LT(3U, kNumKeys);
@@ -765,14 +793,17 @@ TEST_F(IcingDynamicTrieTest, LimitsSmall) {
 
 TEST_F(IcingDynamicTrieTest, DISABLEDFingerprintedKeys) {
   IcingFilesystem filesystem;
-  IcingDynamicTrie::Options options(4 << 20, 4 << 20, 20 << 20,
-                                    sizeof(uint32_t));
+  IcingDynamicTrie::Options options(/*max_nodes_in=*/4 << 20,
+                                    /*max_nexts_in=*/4 << 20,
+                                    /*max_suffixes_size_in=*/20 << 20,
+                                    /*value_size_in=*/sizeof(uint32_t));
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
+                        &filesystem, options.value_size);
   ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
   IcingDynamicTrie triefp(trie_files_prefix_ + ".fps",
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
   ASSERT_THAT(triefp.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(triefp.Init(), IsOk());
 
@@ -815,9 +846,10 @@ TEST_F(IcingDynamicTrieTest, DISABLEDFingerprintedKeys) {
 
 TEST_F(IcingDynamicTrieTest, AddDups) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   static const uint32_t kNumKeys = 5000;
@@ -835,9 +867,10 @@ TEST_F(IcingDynamicTrieTest, AddDups) {
 
 TEST_F(IcingDynamicTrieTest, Properties) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   static const uint32_t kOne = 1;
@@ -889,9 +922,10 @@ TEST_F(IcingDynamicTrieTest, Properties) {
 
 TEST_F(IcingDynamicTrieTest, ClearSingleProperty) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   static const uint32_t kOne = 1;
@@ -948,9 +982,10 @@ TEST_F(IcingDynamicTrieTest, ClearSingleProperty) {
 
 TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWhenRootIsLeaf) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts a key, the root is a leaf.
@@ -969,9 +1004,10 @@ TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWhenRootIsLeaf) {
 
 TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWhenLastCharIsLeaf) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts "bar" and "ba", the trie structure looks like:
@@ -1000,9 +1036,10 @@ TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWhenLastCharIsLeaf) {
 
 TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWithTerminationNode) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts "bar" and "ba", the trie structure looks like:
@@ -1031,9 +1068,10 @@ TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWithTerminationNode) {
 
 TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWithMultipleNexts) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts "ba", "bb", "bc", and "bd", the trie structure looks like:
@@ -1066,9 +1104,10 @@ TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWithMultipleNexts) {
 
 TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWithMultipleTrieBranches) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts "batter", "battle", and "bar", the trie structure looks like:
@@ -1106,9 +1145,10 @@ TEST_F(IcingDynamicTrieTest, DeletionShouldWorkWithMultipleTrieBranches) {
 
 TEST_F(IcingDynamicTrieTest, DeletionShouldResetEmptyStateIfAllKeysAreDeleted) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   uint32_t value1 = 1;
@@ -1139,9 +1179,10 @@ TEST_F(IcingDynamicTrieTest, DeletionShouldResetEmptyStateIfAllKeysAreDeleted) {
 
 TEST_F(IcingDynamicTrieTest, InsertionShouldWorkAfterDeletion) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts some keys.
@@ -1163,9 +1204,10 @@ TEST_F(IcingDynamicTrieTest, InsertionShouldWorkAfterDeletion) {
 
 TEST_F(IcingDynamicTrieTest, IteratorShouldWorkAfterDeletion) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts some keys.
@@ -1196,9 +1238,10 @@ TEST_F(IcingDynamicTrieTest, IteratorShouldWorkAfterDeletion) {
 
 TEST_F(IcingDynamicTrieTest, IteratorShouldWorkAfterAllKeysAreDeleted) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts some keys.
@@ -1233,9 +1276,10 @@ TEST_F(IcingDynamicTrieTest, IteratorShouldWorkAfterAllKeysAreDeleted) {
 
 TEST_F(IcingDynamicTrieTest, DeletingNonExistingKeyShouldReturnTrue) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // Inserts some keys.
@@ -1254,9 +1298,10 @@ TEST_F(IcingDynamicTrieTest, DeletingNonExistingKeyShouldReturnTrue) {
 
 TEST_F(IcingDynamicTrieTest, DeletionResortsFullNextArray) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   uint32_t value = 1;
@@ -1279,9 +1324,10 @@ TEST_F(IcingDynamicTrieTest, DeletionResortsFullNextArray) {
 
 TEST_F(IcingDynamicTrieTest, DeletionResortsPartiallyFilledNextArray) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   uint32_t value = 1;
@@ -1303,9 +1349,10 @@ TEST_F(IcingDynamicTrieTest, DeletionResortsPartiallyFilledNextArray) {
 
 TEST_F(IcingDynamicTrieTest, DeletionLoadTest) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   std::default_random_engine random;
@@ -1365,14 +1412,15 @@ TEST_F(IcingDynamicTrieTest, TrieShouldRespectLimits) {
 
   // First, try to fill the 3 numbers above.
   {
+    IcingDynamicTrie::Options options(
+        /*max_nodes_in=*/1000, /*max_nexts_in=*/1000,
+        /*max_suffixes_size_in=*/1000, /*value_size_in=*/sizeof(uint32_t));
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_TRUE(trie.Remove());
     // Creates a trie with enough numbers of nodes, nexts, and suffix file size.
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options(
-                    /*max_nodes_in=*/1000, /*max_nexts_in=*/1000,
-                    /*max_suffixes_size_in=*/1000, sizeof(uint32_t))),
-                IsOk());
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     // Inserts all the test words before the last one.
@@ -1405,13 +1453,14 @@ TEST_F(IcingDynamicTrieTest, TrieShouldRespectLimits) {
 
   // Test a trie with just enough number of nodes.
   {
+    IcingDynamicTrie::Options options(num_nodes_enough, /*max_nexts_in=*/1000,
+                                      /*max_suffixes_size_in=*/1000,
+                                      /*value_size_in=*/sizeof(uint32_t));
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_TRUE(trie.Remove());
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options(
-                    num_nodes_enough, /*max_nexts_in=*/1000,
-                    /*max_suffixes_size_in=*/1000, sizeof(uint32_t))),
-                IsOk());
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     // Inserts all the test words before the last one.
@@ -1428,13 +1477,14 @@ TEST_F(IcingDynamicTrieTest, TrieShouldRespectLimits) {
 
   // Test a trie with just enough number of nexts.
   {
+    IcingDynamicTrie::Options options(
+        /*max_nodes_in=*/1000, num_nexts_enough,
+        /*max_suffixes_size_in=*/1000, /*value_size_in=*/sizeof(uint32_t));
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_TRUE(trie.Remove());
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options(
-                    /*max_nodes_in=*/1000, num_nexts_enough,
-                    /*max_suffixes_size_in=*/1000, sizeof(uint32_t))),
-                IsOk());
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     // Inserts all the test words before the last one.
@@ -1451,13 +1501,15 @@ TEST_F(IcingDynamicTrieTest, TrieShouldRespectLimits) {
 
   // Test a trie with just enough suffixes size.
   {
+    IcingDynamicTrie::Options options(
+        /*max_nodes_in=*/1000, /*max_nexts_in=*/1000,
+        /*max_suffixes_size_in=*/suffixes_size_enough,
+        /*value_size_in=*/sizeof(uint32_t));
     IcingDynamicTrie trie(trie_files_prefix_,
-                          IcingDynamicTrie::RuntimeOptions(), &filesystem);
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
     ASSERT_TRUE(trie.Remove());
-    ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options(
-                    /*max_nodes_in=*/1000, /*max_nexts_in=*/1000,
-                    suffixes_size_enough, sizeof(uint32_t))),
-                IsOk());
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
     ASSERT_THAT(trie.Init(), IsOk());
 
     // Inserts all the test words before the last one.
@@ -1475,9 +1527,10 @@ TEST_F(IcingDynamicTrieTest, TrieShouldRespectLimits) {
 
 TEST_F(IcingDynamicTrieTest, SyncErrorRecovery) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   static const uint32_t kNumKeys = 5000;
@@ -1501,12 +1554,13 @@ TEST_F(IcingDynamicTrieTest, SyncErrorRecovery) {
 TEST_F(IcingDynamicTrieTest, BitmapsClosedWhenInitFails) {
   // Create trie with one property.
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(
       trie_files_prefix_,
       IcingDynamicTrie::RuntimeOptions().set_storage_policy(
           IcingDynamicTrie::RuntimeOptions::kMapSharedWithCrc),
-      &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+      &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
   ASSERT_TRUE(trie.deleted_bitmap_);
   trie.SetProperty(0, 0);
@@ -1528,9 +1582,10 @@ TEST_F(IcingDynamicTrieTest, BitmapsClosedWhenInitFails) {
 
 TEST_F(IcingDynamicTrieTest, IsBranchingTermShouldWorkForExistingTerms) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   uint32_t value = 1;
@@ -1602,9 +1657,10 @@ TEST_F(IcingDynamicTrieTest, IsBranchingTermShouldWorkForExistingTerms) {
 
 TEST_F(IcingDynamicTrieTest, IsBranchingTermShouldWorkForNonExistingTerms) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   uint32_t value = 1;
@@ -1665,8 +1721,9 @@ TEST_F(IcingDynamicTrieTest, IsBranchingTermShouldWorkForNonExistingTerms) {
 
 TEST_F(IcingDynamicTrieTest, IteratorUninitialized) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
+                        &filesystem, options.value_size);
   EXPECT_FALSE(trie.is_initialized());
 
   IcingDynamicTrie::Iterator it(trie, "prefix");
@@ -1678,9 +1735,10 @@ TEST_F(IcingDynamicTrieTest, IteratorUninitialized) {
 
 TEST_F(IcingDynamicTrieTest, CollectStatsNoStackOverflow) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // 100,000 character shared prefix
@@ -1707,9 +1765,10 @@ TEST_F(IcingDynamicTrieTest, CollectStatsNoStackOverflow) {
 
 TEST_F(IcingDynamicTrieTest, DumpTrieNoStackOverflow) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   // 100,000 character shared prefix to force deep recursion if not iterative
@@ -1747,9 +1806,10 @@ TEST_F(IcingDynamicTrieTest, DumpTrieNoStackOverflow) {
 
 TEST_F(IcingDynamicTrieTest, DumpTriePrettyPrint) {
   IcingFilesystem filesystem;
+  IcingDynamicTrie::Options options;
   IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
-                        &filesystem);
-  ASSERT_THAT(trie.CreateIfNotExist(IcingDynamicTrie::Options()), IsOk());
+                        &filesystem, options.value_size);
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
   ASSERT_THAT(trie.Init(), IsOk());
 
   uint32_t value = 1;
@@ -1762,6 +1822,109 @@ TEST_F(IcingDynamicTrieTest, DumpTriePrettyPrint) {
   trie.DumpTrie(&os, &keys);
 
   EXPECT_EQ(os.str(), "a\n b\n   01000000 []\n c\n   02000000 []\n");
+}
+
+TEST_F(IcingDynamicTrieTest,
+       CreateIfNotExist_mismatchCtorValueSizeAndOptionsValueSize) {
+  IcingFilesystem filesystem;
+
+  // Options value size greater than constructor value size.
+  {
+    IcingDynamicTrie::Options options;
+    options.value_size = sizeof(uint64_t);
+
+    IcingDynamicTrie trie(trie_files_prefix_,
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          /*value_size=*/sizeof(uint32_t));
+    EXPECT_THAT(trie.CreateIfNotExist(options),
+                StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
+                         HasSubstr("Value size in Options does not match the "
+                                   "constructor value size")));
+  }
+
+  // Options value size smaller than constructor value size.
+  {
+    IcingDynamicTrie::Options options;
+    options.value_size = sizeof(uint16_t);
+
+    IcingDynamicTrie trie(trie_files_prefix_,
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          /*value_size=*/sizeof(uint32_t));
+    EXPECT_THAT(trie.CreateIfNotExist(options),
+                StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
+                         HasSubstr("Value size in Options does not match the "
+                                   "constructor value size")));
+  }
+}
+
+TEST_F(IcingDynamicTrieTest, Init_smallerValueSizeThanExistingHeaderValueSize) {
+  IcingFilesystem filesystem;
+
+  // Create a trie with value size of uint32_t.
+  {
+    IcingDynamicTrie::Options options;
+    options.value_size = sizeof(uint32_t);
+
+    IcingDynamicTrie trie(trie_files_prefix_,
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
+    ASSERT_THAT(trie.Init(), IsOk());
+
+    uint32_t value = 1;
+    ASSERT_THAT(trie.Insert("ab", &value), IsOk());
+    value = 2;
+    ASSERT_THAT(trie.Insert("ac", &value), IsOk());
+  }
+
+  // Re-create the trie with value size of uint16_t.
+  IcingDynamicTrie::Options options;
+  options.value_size = sizeof(uint16_t);
+
+  IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
+                        &filesystem, options.value_size);
+  // CreateIfNotExist should succeed as long as the ctor value size matches the
+  // options value size.
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
+  // Init should fail as the header value size does not match the ctor value
+  // size.
+  EXPECT_THAT(trie.Init(), StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+                                    HasSubstr("Failed to initialize storage")));
+}
+
+TEST_F(IcingDynamicTrieTest, Init_greaterValueSizeThanExistingHeaderValueSize) {
+  IcingFilesystem filesystem;
+
+  // Create a trie with value size of uint32_t.
+  {
+    IcingDynamicTrie::Options options;
+    options.value_size = sizeof(uint32_t);
+
+    IcingDynamicTrie trie(trie_files_prefix_,
+                          IcingDynamicTrie::RuntimeOptions(), &filesystem,
+                          options.value_size);
+    ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
+    ASSERT_THAT(trie.Init(), IsOk());
+
+    uint32_t value = 1;
+    ASSERT_THAT(trie.Insert("ab", &value), IsOk());
+    value = 2;
+    ASSERT_THAT(trie.Insert("ac", &value), IsOk());
+  }
+
+  // Re-create the trie with value size of uint64_t.
+  IcingDynamicTrie::Options options;
+  options.value_size = sizeof(uint64_t);
+
+  IcingDynamicTrie trie(trie_files_prefix_, IcingDynamicTrie::RuntimeOptions(),
+                        &filesystem, options.value_size);
+  // CreateIfNotExist should succeed as long as the ctor value size matches the
+  // options value size.
+  ASSERT_THAT(trie.CreateIfNotExist(options), IsOk());
+  // Init should fail as the header value size does not match the ctor value
+  // size.
+  EXPECT_THAT(trie.Init(), StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+                                    HasSubstr("Failed to initialize storage")));
 }
 
 }  // namespace lib

@@ -14,6 +14,7 @@
 
 #include "icing/store/dynamic-trie-key-mapper.h"
 
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <string>
@@ -35,6 +36,7 @@ namespace {
 
 using ::testing::Eq;
 using ::testing::Gt;
+using ::testing::HasSubstr;
 
 constexpr int kMaxDynamicTrieKeyMapperSize = 3 * 1024 * 1024;  // 3 MiB
 
@@ -60,6 +62,52 @@ TEST_F(DynamicTrieKeyMapperTest, NegativeMaxKeyMapperSizeReturnsInternalError) {
   EXPECT_THAT(
       DynamicTrieKeyMapper<DocumentId>::Create(filesystem_, base_dir_, -1),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
+}
+
+TEST_F(DynamicTrieKeyMapperTest, SmallerValueTypeSizeReturnsInternalError) {
+  {
+    // Create a key mapper with uint32_t value type size.
+    ICING_ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<DynamicTrieKeyMapper<uint32_t>> key_mapper,
+        DynamicTrieKeyMapper<uint32_t>::Create(
+            filesystem_, base_dir_,
+            /*maximum_size_bytes=*/3 * 128 * 1024));
+    // Add some entries to the key mapper.
+    ICING_ASSERT_OK(key_mapper->Put("foo", 0xfedcba98));
+    ICING_ASSERT_OK(key_mapper->Put("bar", 0x76543210));
+    ICING_ASSERT_OK(key_mapper->PersistToDisk());
+  }
+
+  // Re-create the key mapper instance with the same directory but a different
+  // value type size.
+  EXPECT_THAT(DynamicTrieKeyMapper<uint16_t>::Create(
+                  filesystem_, base_dir_,
+                  /*maximum_size_bytes=*/3 * 128 * 1024),
+              StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+                       HasSubstr("Failed to initialize storage")));
+}
+
+TEST_F(DynamicTrieKeyMapperTest, GreaterValueTypeSizeReturnsInternalError) {
+  {
+    // Create a key mapper with uint32_t value type size.
+    ICING_ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<DynamicTrieKeyMapper<uint32_t>> key_mapper,
+        DynamicTrieKeyMapper<uint32_t>::Create(
+            filesystem_, base_dir_,
+            /*maximum_size_bytes=*/3 * 128 * 1024));
+    // Add some entries to the key mapper.
+    ICING_ASSERT_OK(key_mapper->Put("foo", 0xfedcba98));
+    ICING_ASSERT_OK(key_mapper->Put("bar", 0x76543210));
+    ICING_ASSERT_OK(key_mapper->PersistToDisk());
+  }
+
+  // Re-create the key mapper instance with the same directory but a different
+  // value type size.
+  EXPECT_THAT(DynamicTrieKeyMapper<uint64_t>::Create(
+                  filesystem_, base_dir_,
+                  /*maximum_size_bytes=*/3 * 128 * 1024),
+              StatusIs(libtextclassifier3::StatusCode::INTERNAL,
+                       HasSubstr("Failed to initialize storage")));
 }
 
 TEST_F(DynamicTrieKeyMapperTest, TooLargeMaxKeyMapperSizeReturnsInternalError) {

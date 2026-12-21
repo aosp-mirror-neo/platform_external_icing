@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -949,6 +950,18 @@ class DocumentStore {
   //     header value, and the value is recorded in the document log header.
   // No document entries in the document log are modified.
   libtextclassifier3::Status FillMissingEffectiveLastUpdateTimestamps();
+
+  // Returns the namespace of namespace_id. namespace_id_to_namespace is built
+  // if it is empty, so that it is only built once across calls.
+  //
+  // Returns:
+  //   The namespace, which is valid as long as namespace_id_to_namespace, on
+  //     success
+  //   INTERNAL_ERROR if namespace_id isn't in namespace_id_to_namespace
+  libtextclassifier3::StatusOr<std::string_view> GetNamespace(
+      NamespaceId namespace_id,
+      std::unordered_map<NamespaceId, std::string>& namespace_id_to_namespace)
+      const;
 
   // Sets last_issued_timestamp_ms_ to the largest of:
   //   - The value stored in the document log header. It can be behind or

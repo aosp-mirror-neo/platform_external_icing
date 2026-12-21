@@ -16,6 +16,7 @@
 #define ICING_SCORING_ADVANCED_SCORING_SCORE_EXPRESSION_H_
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -90,8 +91,9 @@ class ScoreExpression {
         "checking.");
   }
 
-  virtual libtextclassifier3::StatusOr<std::string_view> EvaluateString()
-      const {
+  virtual libtextclassifier3::StatusOr<
+      std::reference_wrapper<const std::string>>
+  EvaluateString() const {
     if (type() == ScoreExpressionType::kString) {
       return absl_ports::UnimplementedError(
           "All ScoreExpressions of type string must provide their own "
@@ -157,8 +159,8 @@ class StringExpression : public ScoreExpression {
         new StringExpression(std::move(str)));
   }
 
-  libtextclassifier3::StatusOr<std::string_view> EvaluateString()
-      const override {
+  libtextclassifier3::StatusOr<std::reference_wrapper<const std::string>>
+  EvaluateString() const override {
     return str_;
   }
 
@@ -547,8 +549,8 @@ class GetScorablePropertyFunctionScoreExpression : public ScoreExpression {
   //   - The schema type is valid in the schema store.
   //   - The |property_path| is defined as scorable under the schema type.
   static libtextclassifier3::StatusOr<std::unordered_set<SchemaTypeId>>
-  GetAndValidateSchemaTypeIds(std::string_view alias_schema_type,
-                              std::string_view property_path,
+  GetAndValidateSchemaTypeIds(const std::string& alias_schema_type,
+                              const std::string& property_path,
                               const SchemaTypeAliasMap& schema_type_alias_map,
                               const SchemaStore& schema_store);
 

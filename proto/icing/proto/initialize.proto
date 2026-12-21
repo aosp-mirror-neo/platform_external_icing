@@ -188,7 +188,7 @@ message IcingSearchEngineMarkerProto {
 //       truth data requires migration.
 //     - In this case, a corresponding field in
 //       IcingSearchEngineFeatureInfoProto is required to be set.
-// Next tag: 70
+// Next tag: 71
 message IcingSearchEngineOptions {
   // [CONFIG_OPTION]
   // Directory to persist files for Icing. Required.
@@ -786,6 +786,17 @@ message IcingSearchEngineOptions {
   // without deflateInit2 when compression is skipped (below threshold or
   // compression_level == 0).
   optional bool enable_proto_log_compression_mem_level = 69;
+
+  // [CONFIG_OPTION]
+  // How long DeletionEvents are kept in the DeletionStore for offline
+  // observers by default. DeletionEvents older than this are purged on
+  // Optimize. Only takes effect if enable_offline_observers is true.
+  //
+  // Must be positive. Otherwise, Icing logs a warning and uses the default
+  // value instead.
+  //
+  // The default value is 14 days (14 * 24 * 60 * 60 * 1000 ms).
+  optional int64 deletion_event_time_to_live_ms = 70 [default = 1209600000];
 
   reserved 2, 20, 25;
 }

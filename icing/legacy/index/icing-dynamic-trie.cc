@@ -263,9 +263,10 @@ bool IcingDynamicTrie::Options::is_valid() const {
 // IcingDynamicTrieStorage
 class IcingDynamicTrie::IcingDynamicTrieStorage {
  public:
-  IcingDynamicTrieStorage(const std::string &file_basename,
-                          const RuntimeOptions &runtime_options,
-                          const IcingFilesystem *filesystem);
+  IcingDynamicTrieStorage(const std::string& file_basename,
+                          const RuntimeOptions& runtime_options,
+                          const IcingFilesystem* filesystem,
+                          uint32_t value_size);
   ~IcingDynamicTrieStorage();
 
   bool is_initialized() const { return hdr_mmapper_.is_valid(); }
@@ -447,17 +448,26 @@ class IcingDynamicTrie::IcingDynamicTrieStorage {
 
   // Legacy file system. Switch to use the new Filesystem class instead.
   const IcingFilesystem *filesystem_;
+
+  // Cached value size here. This will be used to validate with the value size
+  // stored in the header during initialization.
+  //
+  // Note: due to the legacy design of CreateIfNotExist(Options) and Init(),
+  //   there is no efficient way to validate it in Init() unless we cache it
+  //   here.
+  const uint32_t value_size_;
 };
 
 IcingDynamicTrie::IcingDynamicTrieStorage::IcingDynamicTrieStorage(
-    const std::string &file_basename, const RuntimeOptions &runtime_options,
-    const IcingFilesystem *filesystem)
+    const std::string& file_basename, const RuntimeOptions& runtime_options,
+    const IcingFilesystem* filesystem, uint32_t value_size)
     : file_basename_(file_basename),
       hdr_mmapper_(false, MAP_SHARED),
       cached_crcs_(nullptr),
       runtime_options_(runtime_options),
       array_storage_(NUM_ARRAY_TYPES, IcingArrayStorage(*filesystem)),
-      filesystem_(filesystem) {}
+      filesystem_(filesystem),
+      value_size_(value_size) {}
 
 IcingDynamicTrie::IcingDynamicTrieStorage::~IcingDynamicTrieStorage() {
   if (is_initialized()) {
@@ -554,6 +564,14 @@ bool IcingDynamicTrie::IcingDynamicTrieStorage::Init() {
     goto failed;
   }
 
+  if (hdr_.hdr.value_size() != value_size_) {
+    ICING_LOG(ERROR) << "Trie value size mismatch with the header value size. "
+                        "Header value size: "
+                     << hdr_.hdr.value_size()
+                     << ", new value size: " << value_size_;
+    goto failed;
+  }
+
   // We have the header set up. Now read in the arrays.
   if (!array_storage_[NODE].Init(array_fds_[NODE].get(), 0, map_shared,
                                  sizeof(Node), hdr_.hdr.num_nodes(),
@@ -608,6 +626,11 @@ failed:
 libtextclassifier3::Status
 IcingDynamicTrie::IcingDynamicTrieStorage::CreateIfNotExist(
     const Options& options) {
+  if (value_size_ != options.value_size) {
+    return absl_ports::InvalidArgumentError(
+        "Incorrect value type size during trie creation");
+  }
+
   std::vector<std::string> filenames;
   GetFilenames(file_basename_, &filenames);
 
@@ -1201,9 +1224,10 @@ class IcingDynamicTrie::Dumper {
 };
 
 // IcingDynamicTrie.
-IcingDynamicTrie::IcingDynamicTrie(const std::string &filename_base,
-                                   const RuntimeOptions &runtime_options,
-                                   const IcingFilesystem *filesystem)
+IcingDynamicTrie::IcingDynamicTrie(const std::string& filename_base,
+                                   const RuntimeOptions& runtime_options,
+                                   const IcingFilesystem* filesystem,
+                                   uint32_t value_size)
     : IIcingStorage(),
       filename_base_(filename_base),
       is_initialized_(false),
@@ -1212,7 +1236,8 @@ IcingDynamicTrie::IcingDynamicTrie(const std::string &filename_base,
       property_bitmaps_prefix_(filename_base_ + ".prop."),
       deleted_bitmap_filename_(filename_base_ + ".deleted"),
       deleted_bitmap_(nullptr),
-      filesystem_(filesystem) {}
+      filesystem_(filesystem),
+      value_size_(value_size) {}
 
 IcingDynamicTrie::~IcingDynamicTrie() { Close(); }
 
@@ -1223,7 +1248,7 @@ libtextclassifier3::Status IcingDynamicTrie::Init() {
   }
 
   storage_ = std::make_unique<IcingDynamicTrieStorage>(
-      filename_base_, runtime_options_, filesystem_);
+      filename_base_, runtime_options_, filesystem_, value_size_);
   if (!storage_->Init()) {
     storage_.reset();
     return absl_ports::InternalError("Failed to initialize storage");
@@ -1246,8 +1271,13 @@ libtextclassifier3::Status IcingDynamicTrie::CreateIfNotExist(
     return absl_ports::InvalidArgumentError("Trie options invalid");
   }
 
+  if (options.value_size != value_size_) {
+    return absl_ports::InvalidArgumentError(
+        "Value size in Options does not match the constructor value size");
+  }
+
   auto storage = std::make_unique<IcingDynamicTrieStorage>(
-      filename_base_, runtime_options_, filesystem_);
+      filename_base_, runtime_options_, filesystem_, value_size_);
   return storage->CreateIfNotExist(options);
 }
 
