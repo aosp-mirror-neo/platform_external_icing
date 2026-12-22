@@ -14,9 +14,7 @@
 
 #include "icing/schema/schema-util.h"
 
-#include <initializer_list>
 #include <memory>
-#include <string>
 #include <string_view>
 #include <unordered_set>
 #include <utility>
@@ -35,6 +33,7 @@ namespace lib {
 namespace {
 
 using portable_equals_proto::EqualsProto;
+using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -50,10 +49,10 @@ constexpr char kEmailType[] = "EmailMessage";
 constexpr char kMessageType[] = "Text";
 constexpr char kPersonType[] = "Person";
 
-class SchemaUtilTest : public ::testing::TestWithParam<bool> {
+class SchemaUtilTest : public ::testing::TestWithParam<FeatureFlags> {
  protected:
   void SetUp() override {
-    feature_flags_ = std::make_unique<FeatureFlags>(GetTestFeatureFlags());
+    feature_flags_ = std::make_unique<FeatureFlags>(GetParam());
   }
 
   std::unique_ptr<FeatureFlags> feature_flags_;
@@ -135,9 +134,8 @@ TEST_P(SchemaUtilTest, DependentGraphAlphabeticalOrder) {
                            .AddType(type_e)
                            .AddType(type_f)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, testing::SizeIs(5));
   EXPECT_THAT(
       d_map["F"],
@@ -244,9 +242,8 @@ TEST_P(SchemaUtilTest, DependentGraphReverseAlphabeticalOrder) {
                            .AddType(type_b)
                            .AddType(type_a)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, testing::SizeIs(5));
   EXPECT_THAT(
       d_map["F"],
@@ -352,9 +349,8 @@ TEST_P(SchemaUtilTest, DependentGraphMixedOrder) {
                            .AddType(type_b)
                            .AddType(type_d)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, testing::SizeIs(5));
   EXPECT_THAT(
       d_map["F"],
@@ -407,13 +403,13 @@ TEST_P(SchemaUtilTest, TopLevelCycleIndexableTrueInvalid) {
           .Build();
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
 
 TEST_P(SchemaUtilTest, TopLevelCycleIndexableFalseNotJoinableOK) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -443,9 +439,8 @@ TEST_P(SchemaUtilTest, TopLevelCycleIndexableFalseNotJoinableOK) {
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
   // Assert Validate status is OK and check dependent map
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(1));
   EXPECT_THAT(d_map["B"],
               UnorderedElementsAre(
@@ -489,13 +484,13 @@ TEST_P(SchemaUtilTest, MultiLevelCycleIndexableTrueInvalid) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs((libtextclassifier3::StatusCode::INVALID_ARGUMENT),
                        HasSubstr("Invalid cycle")));
 }
 
 TEST_P(SchemaUtilTest, MultiLevelCycleIndexableFalseNotJoinableOK) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -533,12 +528,12 @@ TEST_P(SchemaUtilTest, MultiLevelCycleIndexableFalseNotJoinableOK) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::OK));
 }
 
 TEST_P(SchemaUtilTest, MultiLevelCycleDependentMapOk) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -579,9 +574,8 @@ TEST_P(SchemaUtilTest, MultiLevelCycleDependentMapOk) {
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
   // Assert Validate status is OK and check dependent map
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(3));
   EXPECT_THAT(
       d_map["A"],
@@ -653,13 +647,13 @@ TEST_P(SchemaUtilTest, NestedCycleIndexableTrueInvalid) {
                            .AddType(type_c)
                            .AddType(type_d)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
 
 TEST_P(SchemaUtilTest, NestedCycleIndexableFalseNotJoinableOK) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -721,9 +715,8 @@ TEST_P(SchemaUtilTest, NestedCycleIndexableFalseNotJoinableOK) {
                            .AddType(type_d)
                            .Build();
   // Assert Validate status is OK and check dependent map
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(3));
   EXPECT_THAT(d_map["B"],
               UnorderedElementsAre(
@@ -798,7 +791,7 @@ TEST_P(SchemaUtilTest, MultiplePathsAnyPathContainsCycleIsInvalid) {
                            .AddType(type_c)
                            .AddType(type_b)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -868,12 +861,12 @@ TEST_P(SchemaUtilTest, MultipleCycles_anyCycleIndexableTrueInvalid) {
                            .AddType(type_b)
                            .AddType(type_a)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
 TEST_P(SchemaUtilTest, CycleWithSameTypedProps_allPropsIndexableFalseIsOK) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -909,9 +902,8 @@ TEST_P(SchemaUtilTest, CycleWithSameTypedProps_allPropsIndexableFalseIsOK) {
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
   // Assert Validate status is OK and check dependent map
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(2));
   EXPECT_THAT(
       d_map["A"],
@@ -957,7 +949,7 @@ TEST_P(SchemaUtilTest, CycleWithSameTypedProps_anyPropIndexableTrueIsInvalid) {
           .Build();
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -1005,13 +997,13 @@ TEST_P(SchemaUtilTest, CycleWithJoinablePropertyNotAllowed) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
 
 TEST_P(SchemaUtilTest, NonNestedJoinablePropOutsideCycleOK) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -1057,9 +1049,8 @@ TEST_P(SchemaUtilTest, NonNestedJoinablePropOutsideCycleOK) {
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
   // Assert Validate status is OK and check dependent map
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(2));
   EXPECT_THAT(d_map["B"],
               UnorderedElementsAre(
@@ -1134,7 +1125,7 @@ TEST_P(SchemaUtilTest, DirectNestedJoinablePropOutsideCycleNotAllowed) {
                            .AddType(type_c)
                            .AddType(type_d)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -1207,7 +1198,7 @@ TEST_P(SchemaUtilTest, TransitiveNestedJoinablePropOutsideCycleNotAllowed) {
                            .AddType(type_d)
                            .AddType(type_e)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -1281,7 +1272,7 @@ TEST_P(SchemaUtilTest,
                            .AddType(type_d)
                            .AddType(type_e)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -1377,7 +1368,7 @@ TEST_P(SchemaUtilTest, ComplexCycleWithJoinablePropertyNotAllowed) {
                            .AddType(type_e)
                            .AddType(type_f)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -1469,13 +1460,13 @@ TEST_P(SchemaUtilTest, ComplexCycleWithIndexableTrueNotAllowed) {
                            .AddType(type_e)
                            .AddType(type_f)
                            .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
 
 TEST_P(SchemaUtilTest, InheritanceAndNestedTypeRelations_noCycle) {
-  if (GetParam() != true) {
+  if (GetParam().allow_circular_schema_definitions() != true) {
     GTEST_SKIP() << "This is an invalid cycle if circular schema definitions "
                     "are not allowed.";
   }
@@ -1543,9 +1534,8 @@ TEST_P(SchemaUtilTest, InheritanceAndNestedTypeRelations_noCycle) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(3));
   // Both A-B and A-C are inheritance relations.
   EXPECT_THAT(d_map["A"],
@@ -1638,7 +1628,7 @@ TEST_P(SchemaUtilTest, InheritanceAndNestedTypeRelations_nestedTypeCycle) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -1704,7 +1694,7 @@ TEST_P(SchemaUtilTest, InheritanceAndNestedTypeRelations_inheritanceCycle) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("inherits from itself")));
 }
@@ -1742,7 +1732,7 @@ TEST_P(SchemaUtilTest, NonExistentType) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -1782,9 +1772,8 @@ TEST_P(SchemaUtilTest, SingleTypeIsBothDirectAndIndirectDependent) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(2));
   EXPECT_THAT(d_map["A"],
               UnorderedElementsAre(
@@ -1810,9 +1799,8 @@ TEST_P(SchemaUtilTest, SimpleInheritance) {
       SchemaTypeConfigBuilder().SetType("B").AddParentType("A").Build();
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(1));
   EXPECT_THAT(d_map["A"], UnorderedElementsAre(Pair("B", IsEmpty())));
 
@@ -1842,9 +1830,8 @@ TEST_P(SchemaUtilTest, SingleInheritanceTypeIsBothDirectAndIndirectChild) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(2));
   EXPECT_THAT(d_map["A"],
               UnorderedElementsAre(Pair("B", IsEmpty()), Pair("C", IsEmpty())));
@@ -1888,9 +1875,8 @@ TEST_P(SchemaUtilTest, ComplexInheritance) {
                            .AddType(type_e)
                            .AddType(type_f)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(3));
   EXPECT_THAT(d_map["A"],
               UnorderedElementsAre(Pair("B", IsEmpty()), Pair("C", IsEmpty()),
@@ -1927,7 +1913,7 @@ TEST_P(SchemaUtilTest, InheritanceCycle) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -1936,7 +1922,7 @@ TEST_P(SchemaUtilTest, SelfInheritance) {
       SchemaTypeConfigBuilder().SetType("A").AddParentType("A").Build();
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -1952,7 +1938,7 @@ TEST_P(SchemaUtilTest, NonExistentParentType) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -1975,9 +1961,8 @@ TEST_P(SchemaUtilTest, SimpleInheritanceWithNestedType) {
 
   SchemaProto schema =
       SchemaBuilder().AddType(type_a).AddType(type_b).AddType(type_c).Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(2));
   // Nested-type dependency and inheritance dependencies are not transitive.
   EXPECT_THAT(d_map["A"], UnorderedElementsAre(Pair("B", IsEmpty())));
@@ -2048,9 +2033,8 @@ TEST_P(SchemaUtilTest, ComplexInheritanceWithNestedType) {
                            .AddType(type_e)
                            .AddType(type_f)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(3));
   EXPECT_THAT(
       d_map["A"],
@@ -2092,13 +2076,13 @@ TEST_P(SchemaUtilTest, InheritanceWithNestedTypeCycle) {
       SchemaTypeConfigBuilder().SetType("B").AddParentType("A").Build();
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
 TEST_P(SchemaUtilTest, EmptySchemaProtoIsValid) {
   SchemaProto schema;
-  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_));
 }
 
 TEST_P(SchemaUtilTest, Valid_Nested) {
@@ -2124,7 +2108,7 @@ TEST_P(SchemaUtilTest, Valid_Nested) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_));
 }
 
 TEST_P(SchemaUtilTest, ClearedPropertyConfigsIsValid) {
@@ -2133,13 +2117,13 @@ TEST_P(SchemaUtilTest, ClearedPropertyConfigsIsValid) {
       SchemaBuilder()
           .AddType(SchemaTypeConfigBuilder().SetType(kEmailType))
           .Build();
-  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_));
 }
 
 TEST_P(SchemaUtilTest, ClearedSchemaTypeIsInvalid) {
   SchemaProto schema =
       SchemaBuilder().AddType(SchemaTypeConfigBuilder()).Build();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2147,7 +2131,7 @@ TEST_P(SchemaUtilTest, EmptySchemaTypeIsInvalid) {
   SchemaProto schema =
       SchemaBuilder().AddType(SchemaTypeConfigBuilder().SetType("")).Build();
 
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2157,7 +2141,7 @@ TEST_P(SchemaUtilTest, AnySchemaTypeOk) {
                                "abc123!@#$%^&*()_-+=[{]}|\\;:'\",<.>?你好"))
                            .Build();
 
-  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_));
 }
 
 TEST_P(SchemaUtilTest, ClearedPropertyNameIsInvalid) {
@@ -2171,7 +2155,7 @@ TEST_P(SchemaUtilTest, ClearedPropertyNameIsInvalid) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
   schema.mutable_types(0)->mutable_properties(0)->clear_property_name();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2186,7 +2170,7 @@ TEST_P(SchemaUtilTest, EmptyPropertyNameIsInvalid) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2201,7 +2185,7 @@ TEST_P(SchemaUtilTest, NonAlphanumericPropertyNameIsInvalid) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2216,7 +2200,7 @@ TEST_P(SchemaUtilTest, AlphanumericPropertyNameOk) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK(SchemaUtil::Validate(schema, *feature_flags_));
 }
 
 TEST_P(SchemaUtilTest, DuplicatePropertyNameIsInvalid) {
@@ -2233,7 +2217,7 @@ TEST_P(SchemaUtilTest, DuplicatePropertyNameIsInvalid) {
                                         .SetDataType(TYPE_STRING)
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::ALREADY_EXISTS));
 }
 
@@ -2248,7 +2232,7 @@ TEST_P(SchemaUtilTest, ClearedDataTypeIsInvalid) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
   schema.mutable_types(0)->mutable_properties(0)->clear_data_type();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2264,7 +2248,7 @@ TEST_P(SchemaUtilTest, UnknownDataTypeIsInvalid) {
                           .SetDataType(PropertyConfigProto::DataType::UNKNOWN)
                           .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2279,7 +2263,7 @@ TEST_P(SchemaUtilTest, ClearedCardinalityIsInvalid) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
   schema.mutable_types(0)->mutable_properties(0)->clear_cardinality();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2293,7 +2277,7 @@ TEST_P(SchemaUtilTest, UnknownCardinalityIsInvalid) {
                                         .SetDataType(TYPE_STRING)
                                         .SetCardinality(CARDINALITY_UNKNOWN)))
           .Build();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2307,7 +2291,7 @@ TEST_P(SchemaUtilTest, ClearedPropertySchemaTypeIsInvalid) {
                                         .SetDataType(TYPE_DOCUMENT)
                                         .SetCardinality(CARDINALITY_REPEATED)))
           .Build();
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2324,7 +2308,7 @@ TEST_P(SchemaUtilTest, Invalid_EmptyPropertySchemaType) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -2341,7 +2325,7 @@ TEST_P(SchemaUtilTest, NoMatchingSchemaTypeIsInvalid) {
                                         .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  ASSERT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Undefined 'schema_type'")));
 }
@@ -2450,6 +2434,55 @@ TEST_P(SchemaUtilTest, NewSchemaMissingPropertyIsIncompatible) {
 
   SchemaUtil::SchemaDelta schema_delta;
   schema_delta.schema_types_incompatible.emplace(kEmailType);
+  SchemaUtil::DependentMap no_dependents_map;
+  EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
+                  old_schema, new_schema, no_dependents_map, *feature_flags_),
+              Eq(schema_delta));
+}
+
+TEST_P(SchemaUtilTest, PropertyConfigReorderingIsCompatible) {
+  // Configure old schema
+  SchemaProto old_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_REQUIRED))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop2")
+                                        .SetDataType(TYPE_INT64)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop3")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  // Configure new schema with the properties in a different order
+  SchemaProto new_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop2")
+                                        .SetDataType(TYPE_INT64)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_REQUIRED))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop3")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  SchemaUtil::SchemaDelta schema_delta;
+  if (feature_flags_->enable_schema_definition_deduping()) {
+    schema_delta.schema_types_changed_fully_compatible.insert(kEmailType);
+  }
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_),
@@ -2626,10 +2659,11 @@ TEST_P(SchemaUtilTest, SameNumberOfRequiredFieldsCanBeIncompatible) {
 
   SchemaUtil::SchemaDelta delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, /*new_schema_dependent_map=*/{}, *feature_flags_);
-  EXPECT_THAT(delta.schema_types_incompatible,
-              testing::ElementsAre(kEmailType));
-  EXPECT_THAT(delta.schema_types_index_incompatible, testing::IsEmpty());
-  EXPECT_THAT(delta.schema_types_deleted, testing::IsEmpty());
+  EXPECT_THAT(delta.schema_types_incompatible, ElementsAre(kEmailType));
+  EXPECT_THAT(delta.schema_types_term_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_integer_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_embedding_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_deleted, IsEmpty());
 }
 
 TEST_P(SchemaUtilTest, SameNumberOfIndexedPropertiesCanMakeIndexIncompatible) {
@@ -2661,10 +2695,12 @@ TEST_P(SchemaUtilTest, SameNumberOfIndexedPropertiesCanMakeIndexIncompatible) {
 
   SchemaUtil::SchemaDelta delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, /*new_schema_dependent_map=*/{}, *feature_flags_);
-  EXPECT_THAT(delta.schema_types_incompatible, testing::IsEmpty());
-  EXPECT_THAT(delta.schema_types_index_incompatible,
-              testing::ElementsAre(kEmailType));
-  EXPECT_THAT(delta.schema_types_deleted, testing::IsEmpty());
+  EXPECT_THAT(delta.schema_types_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_term_index_incompatible,
+              ElementsAre(kEmailType));
+  EXPECT_THAT(delta.schema_types_integer_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_embedding_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_deleted, IsEmpty());
 }
 
 TEST_P(SchemaUtilTest, SameNumberOfJoinablePropertiesCanMakeJoinIncompatible) {
@@ -2696,11 +2732,12 @@ TEST_P(SchemaUtilTest, SameNumberOfJoinablePropertiesCanMakeJoinIncompatible) {
 
   SchemaUtil::SchemaDelta delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, /*new_schema_dependent_map=*/{}, *feature_flags_);
-  EXPECT_THAT(delta.schema_types_incompatible, testing::IsEmpty());
-  EXPECT_THAT(delta.schema_types_index_incompatible, testing::IsEmpty());
-  EXPECT_THAT(delta.schema_types_deleted, testing::IsEmpty());
-  EXPECT_THAT(delta.schema_types_join_incompatible,
-              testing::ElementsAre(kEmailType));
+  EXPECT_THAT(delta.schema_types_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_term_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_integer_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_embedding_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta.schema_types_deleted, IsEmpty());
+  EXPECT_THAT(delta.schema_types_join_incompatible, ElementsAre(kEmailType));
 }
 
 TEST_P(SchemaUtilTest, ChangingIndexedStringPropertiesMakesIndexIncompatible) {
@@ -2729,7 +2766,7 @@ TEST_P(SchemaUtilTest, ChangingIndexedStringPropertiesMakesIndexIncompatible) {
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.insert(kPersonType);
 
   // New schema gained a new indexed string property.
   SchemaUtil::DependentMap no_dependents_map;
@@ -2776,7 +2813,7 @@ TEST_P(SchemaUtilTest, AddingNewIndexedStringPropertyMakesIndexIncompatible) {
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.insert(kPersonType);
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_),
@@ -2817,7 +2854,7 @@ TEST_P(SchemaUtilTest,
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_)
-                  .schema_types_index_incompatible,
+                  .schema_types_term_index_incompatible,
               IsEmpty());
 }
 
@@ -2845,7 +2882,7 @@ TEST_P(SchemaUtilTest, ChangingIndexedIntegerPropertiesMakesIndexIncompatible) {
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
 
   // New schema gained a new indexed integer property.
   SchemaUtil::DependentMap no_dependents_map;
@@ -2889,7 +2926,7 @@ TEST_P(SchemaUtilTest, AddingNewIndexedIntegerPropertyMakesIndexIncompatible) {
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_),
@@ -2927,7 +2964,7 @@ TEST_P(SchemaUtilTest,
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_)
-                  .schema_types_index_incompatible,
+                  .schema_types_integer_index_incompatible,
               IsEmpty());
 }
 
@@ -2954,8 +2991,21 @@ TEST_P(SchemaUtilTest, ChangingIndexedVectorPropertiesMakesIndexIncompatible) {
                                .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
 
+  SchemaProto schema_with_ann_property =
+      SchemaBuilder()
+          .AddType(
+              SchemaTypeConfigBuilder()
+                  .SetType(kPersonType)
+                  .AddProperty(
+                      PropertyConfigBuilder()
+                          .SetName("Property")
+                          .SetDataTypeVector(
+                              EMBEDDING_INDEXING_APPROXIMATE_NEAREST_NEIGHBOR)
+                          .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_embedding_index_incompatible.insert(kPersonType);
 
   // New schema gained a new indexed vector property.
   SchemaUtil::DependentMap no_dependents_map;
@@ -2969,6 +3019,21 @@ TEST_P(SchemaUtilTest, ChangingIndexedVectorPropertiesMakesIndexIncompatible) {
                   schema_with_indexed_property, schema_with_unindexed_property,
                   no_dependents_map, *feature_flags_),
               Eq(schema_delta));
+
+  // New schema gained a new ANN vector property.
+  EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
+                  schema_with_unindexed_property, schema_with_ann_property,
+                  no_dependents_map, *feature_flags_),
+              Eq(schema_delta));
+
+  // Switch from linear search to ANN.
+  SchemaUtil::SchemaDelta schema_delta_only_embedding;
+  schema_delta_only_embedding.schema_types_embedding_index_incompatible.insert(
+      kPersonType);
+  EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
+                  schema_with_indexed_property, schema_with_ann_property,
+                  no_dependents_map, *feature_flags_),
+              Eq(schema_delta_only_embedding));
 }
 
 TEST_P(SchemaUtilTest, ChangingQuantizationTypeMakesIndexIncompatible) {
@@ -2997,7 +3062,7 @@ TEST_P(SchemaUtilTest, ChangingQuantizationTypeMakesIndexIncompatible) {
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_embedding_index_incompatible.insert(kPersonType);
 
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(
@@ -3042,7 +3107,8 @@ TEST_P(SchemaUtilTest, AddingNewIndexedVectorPropertyMakesIndexIncompatible) {
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_embedding_index_incompatible.insert(kPersonType);
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_),
@@ -3081,7 +3147,7 @@ TEST_P(SchemaUtilTest,
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
                   old_schema, new_schema, no_dependents_map, *feature_flags_)
-                  .schema_types_index_incompatible,
+                  .schema_types_term_index_incompatible,
               IsEmpty());
 }
 
@@ -3127,7 +3193,8 @@ TEST_P(SchemaUtilTest,
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
   schema_delta.schema_types_join_incompatible.insert(kPersonType);
 
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
@@ -3184,7 +3251,8 @@ TEST_P(
           .Build();
 
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
   schema_delta.schema_types_join_incompatible.insert(kPersonType);
 
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
@@ -3300,7 +3368,8 @@ TEST_P(SchemaUtilTest, DeletingIndexedDocumentPropertyIsIncompatible) {
 
   SchemaUtil::SchemaDelta schema_delta;
   schema_delta.schema_types_incompatible.insert(kPersonType);
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
   schema_delta.schema_types_join_incompatible.insert(kPersonType);
 
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
@@ -3373,6 +3442,193 @@ TEST_P(SchemaUtilTest, DeletingNonIndexedDocumentPropertyIsIncompatible) {
   EXPECT_THAT(result_schema_delta, Eq(schema_delta));
 }
 
+TEST_P(SchemaUtilTest,
+       IncompatibleChangePropagatesThroughMultipleLayersOfDependents) {
+  SchemaProto old_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kPersonType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("emailProperty")
+                                        .SetDataTypeDocument(
+                                            kEmailType,
+                                            /*index_nested_properties=*/false)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Organization")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("personProperty")
+                                        .SetDataTypeDocument(
+                                            kPersonType,
+                                            /*index_nested_properties=*/false)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  // Configure new schema where kEmailType gets a new required property,
+  // making kEmailType incompatible.
+  SchemaProto new_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("NewRequired")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_REQUIRED)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kPersonType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("emailProperty")
+                                        .SetDataTypeDocument(
+                                            kEmailType,
+                                            /*index_nested_properties=*/false)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Organization")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("personProperty")
+                                        .SetDataTypeDocument(
+                                            kPersonType,
+                                            /*index_nested_properties=*/false)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  // kPersonType depends on kEmailType, Organization depends on kPersonType
+  // (`email -> person -> Organization`).
+  const PropertyConfigProto* person_email_property =
+      &new_schema.types(1).properties(1);
+  const PropertyConfigProto* organization_person_property =
+      &new_schema.types(2).properties(0);
+  SchemaUtil::DependentMap expected_dependent_map = {
+      {kEmailType,
+       {{kPersonType, {person_email_property}}, {"Organization", {}}}},
+      {kPersonType, {{"Organization", {organization_person_property}}}}};
+  EXPECT_THAT(new_schema_dependent_map, Eq(expected_dependent_map));
+
+  SchemaUtil::SchemaDelta schema_delta;
+  schema_delta.schema_types_incompatible.insert(kEmailType);
+  schema_delta.schema_types_incompatible.insert(kPersonType);
+  schema_delta.schema_types_incompatible.insert("Organization");
+
+  SchemaUtil::SchemaDelta result_schema_delta =
+      SchemaUtil::ComputeCompatibilityDelta(
+          old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+  EXPECT_THAT(result_schema_delta, Eq(schema_delta));
+}
+
+TEST_P(SchemaUtilTest,
+       IncompatibleChangePropagatesThroughMixedInheritanceAndNestedDependents) {
+  SchemaProto old_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kPersonType)
+                       .AddParentType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop2")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Organization")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("person")
+                                        .SetDataTypeDocument(
+                                            kPersonType,
+                                            /*index_nested_properties=*/false)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  // Configure new schema where kEmailType gets a new required property,
+  // making kEmailType incompatible directly.
+  SchemaProto new_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("NewRequired")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_REQUIRED)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType(kPersonType)
+                       .AddParentType(kEmailType)
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop1")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("NewRequired")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_REQUIRED))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("prop2")
+                                        .SetDataType(TYPE_STRING)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Organization")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("person")
+                                        .SetDataTypeDocument(
+                                            kPersonType,
+                                            /*index_nested_properties=*/false)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  // kPersonType depends on kEmailType via inheritance, Organization depends on
+  // kPersonType via nested document (`email -> person -> Organization`).
+  const PropertyConfigProto* organization_person_property =
+      &new_schema.types(2).properties(0);
+  SchemaUtil::DependentMap expected_dependent_map = {
+      {kEmailType, {{kPersonType, {}}}},
+      {kPersonType, {{"Organization", {organization_person_property}}}}};
+  EXPECT_THAT(new_schema_dependent_map, Eq(expected_dependent_map));
+
+  SchemaUtil::SchemaDelta schema_delta;
+  schema_delta.schema_types_incompatible.insert(kEmailType);
+  schema_delta.schema_types_incompatible.insert(kPersonType);
+  schema_delta.schema_types_incompatible.insert("Organization");
+
+  SchemaUtil::SchemaDelta result_schema_delta =
+      SchemaUtil::ComputeCompatibilityDelta(
+          old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+  EXPECT_THAT(result_schema_delta, Eq(schema_delta));
+}
+
 TEST_P(SchemaUtilTest, ChangingIndexedDocumentPropertyIsIncompatible) {
   SchemaTypeConfigProto nested_schema =
       SchemaTypeConfigBuilder()
@@ -3435,7 +3691,8 @@ TEST_P(SchemaUtilTest, ChangingIndexedDocumentPropertyIsIncompatible) {
 
   SchemaUtil::SchemaDelta schema_delta;
   schema_delta.schema_types_incompatible.insert(kPersonType);
-  schema_delta.schema_types_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.insert(kPersonType);
+  schema_delta.schema_types_integer_index_incompatible.insert(kPersonType);
   schema_delta.schema_types_join_incompatible.insert(kPersonType);
 
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
@@ -3635,9 +3892,10 @@ TEST_P(SchemaUtilTest, AddingNewNonJoinablePropertyShouldRemainJoinCompatible) {
               IsEmpty());
 }
 
-TEST_P(SchemaUtilTest, ChangingJoinablePropertiesPropagateDeleteIsCompatible) {
+TEST_P(SchemaUtilTest,
+       ChangingJoinablePropertiesPropagateDeleteIsJoinIncompatible) {
   // Configure old schema
-  SchemaProto old_schema =
+  SchemaProto old_schema_without_delete_propagation =
       SchemaBuilder()
           .AddType(SchemaTypeConfigBuilder().SetType("MyType").AddProperty(
               PropertyConfigBuilder()
@@ -3649,7 +3907,7 @@ TEST_P(SchemaUtilTest, ChangingJoinablePropertiesPropagateDeleteIsCompatible) {
           .Build();
 
   // Configure new schema with delete propagation type PROPAGATE_FROM
-  SchemaProto new_schema_with_optional =
+  SchemaProto new_schema_with_delete_propagation =
       SchemaBuilder()
           .AddType(SchemaTypeConfigBuilder().SetType("MyType").AddProperty(
               PropertyConfigBuilder()
@@ -3660,13 +3918,23 @@ TEST_P(SchemaUtilTest, ChangingJoinablePropertiesPropagateDeleteIsCompatible) {
                   .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
 
-  SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_changed_fully_compatible.insert("MyType");
+  SchemaUtil::SchemaDelta expected_schema_delta;
+  expected_schema_delta.schema_types_join_incompatible.insert("MyType");
+
+  // New schema enabled delete propagation.
   SchemaUtil::DependentMap no_dependents_map;
   EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
-                  old_schema, new_schema_with_optional, no_dependents_map,
+                  old_schema_without_delete_propagation,
+                  new_schema_with_delete_propagation, no_dependents_map,
                   *feature_flags_),
-              Eq(schema_delta));
+              Eq(expected_schema_delta));
+
+  // New schema disabled a joinable property.
+  EXPECT_THAT(SchemaUtil::ComputeCompatibilityDelta(
+                  old_schema_without_delete_propagation,
+                  new_schema_with_delete_propagation, no_dependents_map,
+                  *feature_flags_),
+              Eq(expected_schema_delta));
 }
 
 TEST_P(SchemaUtilTest, AddingTypeIsCompatible) {
@@ -3781,7 +4049,7 @@ TEST_P(SchemaUtilTest, DeletingPropertyAndChangingProperty) {
 
   SchemaUtil::SchemaDelta schema_delta;
   schema_delta.schema_types_incompatible.emplace(kEmailType);
-  schema_delta.schema_types_index_incompatible.emplace(kEmailType);
+  schema_delta.schema_types_term_index_incompatible.emplace(kEmailType);
   SchemaUtil::DependentMap no_dependents_map;
   SchemaUtil::SchemaDelta actual = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, no_dependents_map, *feature_flags_);
@@ -3829,7 +4097,7 @@ TEST_P(SchemaUtilTest, IndexNestedDocumentsIndexIncompatible) {
   // should make kPersonType index_incompatible. kEmailType should be
   // unaffected.
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.emplace(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.emplace(kPersonType);
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
   SchemaUtil::SchemaDelta actual = SchemaUtil::ComputeCompatibilityDelta(
       no_nested_index_schema, nested_index_schema, dependents_map,
@@ -3894,7 +4162,7 @@ TEST_P(SchemaUtilTest, AddOrDropIndexableNestedProperties_IndexIncompatible) {
   // Dropping some indexable_nested_properties should make kPersonType
   // index_incompatible. kEmailType should be unaffected.
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.emplace(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.emplace(kPersonType);
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
   SchemaUtil::SchemaDelta actual = SchemaUtil::ComputeCompatibilityDelta(
       schema_1, schema_2, dependents_map, *feature_flags_);
@@ -3957,7 +4225,7 @@ TEST_P(SchemaUtilTest, ChangingIndexableNestedProperties_IndexIncompatible) {
   // Changing 'subject' to 'body' for indexable_nested_properties_list should
   // make kPersonType index_incompatible. kEmailType should be unaffected.
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.emplace(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.emplace(kPersonType);
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
   SchemaUtil::SchemaDelta actual = SchemaUtil::ComputeCompatibilityDelta(
       schema_1, schema_2, dependents_map, *feature_flags_);
@@ -4013,7 +4281,7 @@ TEST_P(SchemaUtilTest, IndexableNestedPropertiesFullSet_IndexIncompatible) {
   // the moment, even though the set of indexable_nested_properties from
   // schema_1 to schema_2 should be the same.
   SchemaUtil::SchemaDelta schema_delta;
-  schema_delta.schema_types_index_incompatible.emplace(kPersonType);
+  schema_delta.schema_types_term_index_incompatible.emplace(kPersonType);
   SchemaUtil::DependentMap dependents_map = {{kEmailType, {{kPersonType, {}}}}};
   SchemaUtil::SchemaDelta actual = SchemaUtil::ComputeCompatibilityDelta(
       schema_1, schema_2, dependents_map, *feature_flags_);
@@ -4075,7 +4343,9 @@ TEST_P(SchemaUtilTest,
   SchemaUtil::SchemaDelta actual = SchemaUtil::ComputeCompatibilityDelta(
       schema_1, schema_2, dependents_map, *feature_flags_);
   EXPECT_THAT(actual, Eq(schema_delta));
-  EXPECT_THAT(actual.schema_types_index_incompatible, IsEmpty());
+  EXPECT_THAT(actual.schema_types_term_index_incompatible, IsEmpty());
+  EXPECT_THAT(actual.schema_types_integer_index_incompatible, IsEmpty());
+  EXPECT_THAT(actual.schema_types_embedding_index_incompatible, IsEmpty());
 }
 
 TEST_P(SchemaUtilTest, SchemasWithConsistentScorableProperties) {
@@ -4102,9 +4372,8 @@ TEST_P(SchemaUtilTest, SchemasWithConsistentScorableProperties) {
                   .SetScorableType(SCORABLE_TYPE_ENABLED)
                   .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4137,9 +4406,8 @@ TEST_P(SchemaUtilTest,
                   .SetDataType(TYPE_STRING)
                   .SetCardinality(CARDINALITY_REQUIRED)))
           .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4185,9 +4453,8 @@ TEST_P(SchemaUtilTest,
                   .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
 
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4220,9 +4487,8 @@ TEST_P(SchemaUtilTest,
                                         .SetScorableType(SCORABLE_TYPE_ENABLED)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4261,9 +4527,8 @@ TEST_P(SchemaUtilTest,
                                         .SetScorableType(SCORABLE_TYPE_DISABLED)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4303,9 +4568,8 @@ TEST_P(SchemaUtilTest,
                                         .SetScorableType(SCORABLE_TYPE_ENABLED)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4360,9 +4624,8 @@ TEST_P(SchemaUtilTest,
                                             /*index_nested_properties=*/true)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap new_schema_dependent_map,
-      SchemaUtil::Validate(new_schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
 
   SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
       old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
@@ -4382,7 +4645,7 @@ TEST_P(SchemaUtilTest, ValidateStringIndexingConfigShouldHaveTermMatchType) {
           .Build();
 
   // Error if we don't set a term match type
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we set a term match type
@@ -4393,8 +4656,7 @@ TEST_P(SchemaUtilTest, ValidateStringIndexingConfigShouldHaveTermMatchType) {
                        .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
                        .SetCardinality(CARDINALITY_REQUIRED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest, ValidateStringIndexingConfigShouldHaveTokenizer) {
@@ -4408,7 +4670,7 @@ TEST_P(SchemaUtilTest, ValidateStringIndexingConfigShouldHaveTokenizer) {
           .Build();
 
   // Error if we don't set a tokenizer type
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we set a tokenizer type
@@ -4419,8 +4681,7 @@ TEST_P(SchemaUtilTest, ValidateStringIndexingConfigShouldHaveTokenizer) {
                        .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
                        .SetCardinality(CARDINALITY_REQUIRED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
@@ -4437,7 +4698,7 @@ TEST_P(SchemaUtilTest,
           .Build();
 
   // Error if data type is not STRING for qualified id joinable value type.
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we set STRING as the data type.
@@ -4450,17 +4711,17 @@ TEST_P(SchemaUtilTest,
                                     DELETE_PROPAGATION_TYPE_NONE)
                        .SetCardinality(CARDINALITY_REQUIRED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
        ValidateJoinablePropertyShouldNotHaveRepeatedCardinality) {
   // We need to explicitly override enable_repeated_field_joins to false.
   feature_flags_ =
-      std::make_unique<FeatureFlags>(/*enable_scorable_properties=*/true,
-                                     /*enable_embedding_quantization=*/true,
-                                     /*enable_repeated_field_joins=*/false);
+      std::make_unique<FeatureFlags>(FeatureFlagsBuilder(GetParam())
+                                         .set_enable_repeated_field_joins(false)
+                                         .Build());
+
   SchemaProto schema =
       SchemaBuilder()
           .AddType(SchemaTypeConfigBuilder().SetType("MyType").AddProperty(
@@ -4473,7 +4734,7 @@ TEST_P(SchemaUtilTest,
           .Build();
 
   // Error if using REPEATED cardinality for joinable property.
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we use OPTIONAL cardinality with joinable property.
@@ -4486,8 +4747,7 @@ TEST_P(SchemaUtilTest,
                                     DELETE_PROPAGATION_TYPE_NONE)
                        .SetCardinality(CARDINALITY_OPTIONAL)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 
   // Passes once we use REQUIRED cardinality with joinable property.
   schema = SchemaBuilder()
@@ -4499,8 +4759,7 @@ TEST_P(SchemaUtilTest,
                                     DELETE_PROPAGATION_TYPE_NONE)
                        .SetCardinality(CARDINALITY_REQUIRED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 
   // Passes once we use REPEATED cardinality with non-joinable property.
   schema = SchemaBuilder()
@@ -4512,16 +4771,15 @@ TEST_P(SchemaUtilTest,
                                     DELETE_PROPAGATION_TYPE_NONE)
                        .SetCardinality(CARDINALITY_REPEATED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest, ValidateJoinablePropertyCanHaveRepeatedCardinality) {
   // We need to explicitly override enable_repeated_field_joins to true.
   feature_flags_ =
-      std::make_unique<FeatureFlags>(/*enable_scorable_properties=*/true,
-                                     /*enable_embedding_quantization=*/true,
-                                     /*enable_repeated_field_joins=*/true);
+      std::make_unique<FeatureFlags>(FeatureFlagsBuilder(GetParam())
+                                         .set_enable_repeated_field_joins(true)
+                                         .Build());
 
   SchemaProto schema =
       SchemaBuilder()
@@ -4535,8 +4793,7 @@ TEST_P(SchemaUtilTest, ValidateJoinablePropertyCanHaveRepeatedCardinality) {
           .Build();
 
   // Error if using REPEATED cardinality for joinable property.
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
@@ -4554,7 +4811,7 @@ TEST_P(SchemaUtilTest,
 
   // Error if enabling delete propagation with non qualified id joinable value
   // type.
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we set qualified id joinable value type with delete propagation
@@ -4568,8 +4825,7 @@ TEST_P(SchemaUtilTest,
                                     DELETE_PROPAGATION_TYPE_PROPAGATE_FROM)
                        .SetCardinality(CARDINALITY_REQUIRED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 
   // Passes once we disable delete propagation.
   schema = SchemaBuilder()
@@ -4581,8 +4837,7 @@ TEST_P(SchemaUtilTest,
                                     DELETE_PROPAGATION_TYPE_NONE)
                        .SetCardinality(CARDINALITY_REQUIRED)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
@@ -4612,7 +4867,7 @@ TEST_P(SchemaUtilTest,
                                        /*index_nested_properties=*/false)
                   .SetCardinality(CARDINALITY_REPEATED)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we use non-REPEATED cardinality for "C.b", i.e. the dependency
@@ -4639,8 +4894,7 @@ TEST_P(SchemaUtilTest,
                                             /*index_nested_properties=*/false)
                        .SetCardinality(CARDINALITY_OPTIONAL)))
                .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(
@@ -4683,8 +4937,7 @@ TEST_P(
 
   // Passes since nested schema type with REPEATED cardinality doesn't have
   // joinable property.
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
@@ -4720,7 +4973,7 @@ TEST_P(SchemaUtilTest,
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_REPEATED)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   // Passes once we use non-REPEATED cardinality for "B.a2", i.e. the dependency
@@ -4754,8 +5007,7 @@ TEST_P(SchemaUtilTest,
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest, ValidateNestedJoinablePropertyDiamondRelationship) {
@@ -4806,8 +5058,7 @@ TEST_P(SchemaUtilTest, ValidateNestedJoinablePropertyDiamondRelationship) {
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 
   // Fails once we change any of edge to REPEATED cardinality.
   //           B
@@ -4855,7 +5106,7 @@ TEST_P(SchemaUtilTest, ValidateNestedJoinablePropertyDiamondRelationship) {
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   //           B
@@ -4903,7 +5154,7 @@ TEST_P(SchemaUtilTest, ValidateNestedJoinablePropertyDiamondRelationship) {
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   //           B
@@ -4951,7 +5202,7 @@ TEST_P(SchemaUtilTest, ValidateNestedJoinablePropertyDiamondRelationship) {
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_REPEATED)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 
   //           B
@@ -4999,7 +5250,7 @@ TEST_P(SchemaUtilTest, ValidateNestedJoinablePropertyDiamondRelationship) {
                                             /*index_nested_properties=*/false)
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -5034,8 +5285,7 @@ TEST_P(SchemaUtilTest,
       ->mutable_document_indexing_config()
       ->clear_indexable_nested_properties_list();
 
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
@@ -5069,8 +5319,7 @@ TEST_P(SchemaUtilTest,
       ->mutable_document_indexing_config()
       ->clear_indexable_nested_properties_list();
 
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest,
@@ -5100,8 +5349,7 @@ TEST_P(SchemaUtilTest,
   outerSchemaType->mutable_properties(0)
       ->mutable_document_indexing_config()
       ->set_index_nested_properties(false);
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest, InvalidDocumentIndexingConfigFields) {
@@ -5133,7 +5381,7 @@ TEST_P(SchemaUtilTest, InvalidDocumentIndexingConfigFields) {
       ->mutable_document_indexing_config()
       ->add_indexable_nested_properties_list("prop");
 
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
 }
 
@@ -5157,8 +5405,7 @@ TEST_P(SchemaUtilTest, MultipleReferencesToSameNestedSchemaOk) {
                                         .SetCardinality(CARDINALITY_REPEATED)))
           .Build();
 
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
-              IsOk());
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 TEST_P(SchemaUtilTest, InvalidSelfReference) {
@@ -5175,7 +5422,7 @@ TEST_P(SchemaUtilTest, InvalidSelfReference) {
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
 
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -5199,7 +5446,7 @@ TEST_P(SchemaUtilTest, InvalidSelfReferenceEvenWithOtherProperties) {
                                         .SetCardinality(CARDINALITY_OPTIONAL)))
           .Build();
 
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -5231,7 +5478,7 @@ TEST_P(SchemaUtilTest, InvalidInfiniteLoopTwoDegrees) {
           .Build();
 
   // Two degrees of referencing: A -> B -> A
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -5272,7 +5519,7 @@ TEST_P(SchemaUtilTest, InvalidInfiniteLoopThreeDegrees) {
           .Build();
 
   // Three degrees of referencing: A -> B -> C -> A
-  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                        HasSubstr("Invalid cycle")));
 }
@@ -5292,7 +5539,7 @@ TEST_P(SchemaUtilTest, ChildMissingOptionalAndRepeatedPropertiesNotOk) {
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema, *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Property text is not present in child type")));
 }
@@ -5312,7 +5559,7 @@ TEST_P(SchemaUtilTest, ChildMissingRequiredPropertyNotOk) {
 
   SchemaProto schema = SchemaBuilder().AddType(type_a).AddType(type_b).Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema, *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Property text is not present in child type")));
 }
@@ -5376,9 +5623,8 @@ TEST_P(SchemaUtilTest, ChildCompatiblePropertyOk) {
                            .AddType(person_type)
                            .AddType(artist_type)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(3));
   EXPECT_THAT(d_map["Message"],
               UnorderedElementsAre(Pair("ArtistMessage", IsEmpty())));
@@ -5444,7 +5690,7 @@ TEST_P(SchemaUtilTest, ChildIncompatibleCardinalityPropertyNotOk) {
                            .AddType(artist_type)
                            .Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema, *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Property person from child type ArtistMessage is not "
                          "compatible to the parent type Message.")));
@@ -5500,7 +5746,7 @@ TEST_P(SchemaUtilTest, ChildIncompatibleDataTypePropertyNotOk) {
                            .AddType(artist_type)
                            .Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema, *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Property text from child type ArtistMessage is not "
                          "compatible to the parent type Message.")));
@@ -5557,7 +5803,7 @@ TEST_P(SchemaUtilTest, ChildIncompatibleDocumentTypePropertyNotOk) {
                            .AddType(artist_type)
                            .Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema, *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Property person from child type ArtistMessage is not "
                          "compatible to the parent type Message.")));
@@ -5614,9 +5860,8 @@ TEST_P(SchemaUtilTest, ChildCompatibleMultipleParentPropertyOk) {
                            .AddType(message_type)
                            .AddType(email_message_type)
                            .Build();
-  ICING_ASSERT_OK_AND_ASSIGN(
-      SchemaUtil::DependentMap d_map,
-      SchemaUtil::Validate(schema, *feature_flags_, GetParam()));
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap d_map,
+                             SchemaUtil::Validate(schema, *feature_flags_));
   EXPECT_THAT(d_map, SizeIs(2));
   EXPECT_THAT(d_map["Email"],
               UnorderedElementsAre(Pair("EmailMessage", IsEmpty())));
@@ -5672,7 +5917,7 @@ TEST_P(SchemaUtilTest, ChildIncompatibleMultipleParentPropertyNotOk) {
                             .AddType(email_message_type1)
                             .Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema1, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema1, *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr(
                    "Property sender is not present in child type EmailMessage, "
@@ -5701,7 +5946,7 @@ TEST_P(SchemaUtilTest, ChildIncompatibleMultipleParentPropertyNotOk) {
                             .AddType(email_message_type2)
                             .Build();
   EXPECT_THAT(
-      SchemaUtil::Validate(schema2, *feature_flags_, GetParam()),
+      SchemaUtil::Validate(schema2, *feature_flags_),
       StatusIs(
           libtextclassifier3::StatusCode::INVALID_ARGUMENT,
           HasSubstr(
@@ -5720,7 +5965,7 @@ TEST_P(SchemaUtilTest, ValidateScorableType_EnabledForSupportedDataTypes) {
                            .SetDataTypeInt64(NUMERIC_MATCH_RANGE))
           .Build();
   EXPECT_THAT(SchemaUtil::Validate(SchemaBuilder().AddType(type_int64).Build(),
-                                   *feature_flags_, GetParam()),
+                                   *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::OK));
 
   SchemaTypeConfigProto type_double =
@@ -5734,7 +5979,7 @@ TEST_P(SchemaUtilTest, ValidateScorableType_EnabledForSupportedDataTypes) {
           .Build();
 
   EXPECT_THAT(SchemaUtil::Validate(SchemaBuilder().AddType(type_double).Build(),
-                                   *feature_flags_, GetParam()),
+                                   *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::OK));
 
   SchemaTypeConfigProto type_boolean =
@@ -5749,7 +5994,7 @@ TEST_P(SchemaUtilTest, ValidateScorableType_EnabledForSupportedDataTypes) {
 
   EXPECT_THAT(
       SchemaUtil::Validate(SchemaBuilder().AddType(type_boolean).Build(),
-                           *feature_flags_, GetParam()),
+                           *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::OK));
 }
 
@@ -5765,7 +6010,7 @@ TEST_P(SchemaUtilTest, ValidateScorableType_EnabledForUnsupportedDataTypes) {
           .Build();
   EXPECT_THAT(
       SchemaUtil::Validate(SchemaBuilder().AddType(type_a).Build(),
-                           *feature_flags_, GetParam()),
+                           *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Field 'scorable_type' cannot be enabled for data "
                          "type 'STRING' for schema property 'A.c'")));
@@ -5798,7 +6043,7 @@ TEST_P(SchemaUtilTest,
   EXPECT_THAT(
       SchemaUtil::Validate(
           SchemaBuilder().AddType(type_document).AddType(message_type).Build(),
-          *feature_flags_, GetParam()),
+          *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Field 'scorable_type' shouldn't be explicitly "
                          "set for data type DOCUMENT")));
@@ -5831,7 +6076,7 @@ TEST_P(SchemaUtilTest,
   EXPECT_THAT(
       SchemaUtil::Validate(
           SchemaBuilder().AddType(type_document).AddType(message_type).Build(),
-          *feature_flags_, GetParam()),
+          *feature_flags_),
       StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT,
                HasSubstr("Field 'scorable_type' shouldn't be explicitly "
                          "set for data type DOCUMENT")));
@@ -5848,13 +6093,365 @@ TEST_P(SchemaUtilTest, ValidateScorableType_DisabledForUnsupportedDataTypes) {
                            .SetDataType(TYPE_STRING))
           .Build();
   EXPECT_THAT(SchemaUtil::Validate(SchemaBuilder().AddType(type_b).Build(),
-                                   *feature_flags_, GetParam()),
+                                   *feature_flags_),
               StatusIs(libtextclassifier3::StatusCode::OK));
+}
+
+TEST_P(SchemaUtilTest, AccountPropertyDemotingIsCompatible) {
+  // Rule 1: Demoting an existing property from an account property to a regular
+  // property is COMPATIBLE.
+
+  // Configure old schema: "prop1" is both a schema property and an account
+  // property.
+  SchemaTypeConfigProto old_type =
+      SchemaTypeConfigBuilder()
+          .SetType(kEmailType)
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop1")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+  old_type.add_account_properties("prop1");
+  SchemaProto old_schema = SchemaBuilder().AddType(old_type).Build();
+
+  // Configure new schema: "prop1" remains as a regular property but is
+  // removed from account_properties.
+  SchemaTypeConfigProto new_type =
+      SchemaTypeConfigBuilder()
+          .SetType(kEmailType)
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop1")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+  SchemaProto new_schema = SchemaBuilder().AddType(new_type).Build();
+
+  feature_flags_ = std::make_unique<FeatureFlags>(
+      FeatureFlagsBuilder(GetParam())
+          .set_enable_account_property_incompatibility_check(true)
+          .Build());
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+  EXPECT_THAT(schema_delta.schema_types_incompatible, IsEmpty());
+  EXPECT_THAT(schema_delta.schema_types_changed_fully_compatible, IsEmpty());
+}
+
+TEST_P(SchemaUtilTest, AccountPropertyPromotingIsIncompatible) {
+  // Rule 2: Promoting an existing regular property into an account property is
+  // INCOMPATIBLE.
+
+  // Configure old schema: "prop1" is just a regular property.
+  SchemaTypeConfigProto old_type =
+      SchemaTypeConfigBuilder()
+          .SetType(kEmailType)
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop1")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+  SchemaProto old_schema = SchemaBuilder().AddType(old_type).Build();
+
+  // Configure new schema: "prop1" is now promoted to be an account property.
+  SchemaTypeConfigProto new_type =
+      SchemaTypeConfigBuilder()
+          .SetType(kEmailType)
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop1")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+  new_type.add_account_properties("prop1");
+  SchemaProto new_schema = SchemaBuilder().AddType(new_type).Build();
+
+  feature_flags_ = std::make_unique<FeatureFlags>(
+      FeatureFlagsBuilder(GetParam())
+          .set_enable_account_property_incompatibility_check(true)
+          .Build());
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+  EXPECT_THAT(schema_delta.schema_types_incompatible,
+              UnorderedElementsAre(kEmailType));
+}
+
+TEST_P(SchemaUtilTest, NewPropertyAsAccountPropertyIsCompatible) {
+  // Rule 3: Introducing a completely new property and defining it as an account
+  // property is COMPATIBLE.
+
+  // Configure old schema: Only has "prop1".
+  SchemaTypeConfigProto old_type =
+      SchemaTypeConfigBuilder()
+          .SetType(kEmailType)
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop1")
+                           .SetDataType(TYPE_STRING)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+  SchemaProto old_schema = SchemaBuilder().AddType(old_type).Build();
+
+  // Configure new schema: Introduces "prop2" as an optional property
+  // and marks it as an account property at the same time.
+  SchemaTypeConfigProto new_type =
+      SchemaTypeConfigBuilder()
+          .SetType(kEmailType)
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop1")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("prop2")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+  new_type.add_account_properties("prop2");
+  SchemaProto new_schema = SchemaBuilder().AddType(new_type).Build();
+
+  feature_flags_ = std::make_unique<FeatureFlags>(
+      FeatureFlagsBuilder(GetParam())
+          .set_enable_account_property_incompatibility_check(true)
+          .Build());
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  SchemaUtil::SchemaDelta schema_delta = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+  EXPECT_THAT(schema_delta.schema_types_incompatible, IsEmpty());
+  EXPECT_THAT(schema_delta.schema_types_changed_fully_compatible, IsEmpty());
+}
+
+TEST_P(SchemaUtilTest, NestedAccountPropertyPromotingIsIncompatible) {
+  // 1. Build the OLD Schema elegantly using nesting Builders
+  SchemaProto old_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Profile").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("id")
+                  .SetDataType(PropertyConfigProto::DataType::STRING)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder().SetType("User").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("profile")
+                  .SetDataTypeDocument("Profile",
+                                       /*index_nested_properties=*/true)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .Build();
+
+  // 2. Build the NEW Schema: "User" now adds "profile.id" into
+  // account_properties
+  SchemaProto new_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Profile").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("id")
+                  .SetDataType(PropertyConfigProto::DataType::STRING)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("User")
+                       .AddProperty(
+                           PropertyConfigBuilder()
+                               .SetName("profile")
+                               .SetDataTypeDocument(
+                                   "Profile", /*index_nested_properties=*/true)
+                               .SetCardinality(
+                                   PropertyConfigProto::Cardinality::OPTIONAL))
+                       .AddAccountProperty("profile.id"))
+          .Build();
+
+  // 3. Set up prerequisite maps & flags for comparison
+  feature_flags_ = std::make_unique<FeatureFlags>(
+      FeatureFlagsBuilder(GetParam())
+          .set_enable_account_property_incompatibility_check(true)
+          .Build());
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  // 4. Run the compatibility delta computation
+  SchemaUtil::SchemaDelta delta = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+
+  // 5. Verification: Because "profile.id" already existed as a regular
+  // property, promoting it must cause an INCOMPATIBLE change for the "User"
+  // type.
+  EXPECT_THAT(delta.schema_types_incompatible, testing::Contains("User"));
+}
+
+TEST_P(SchemaUtilTest, NestedAccountPropertyNewAdditionIsCompatible) {
+  // 1. Build the OLD Schema: 'Profile' starts empty without the 'token' field.
+  SchemaProto old_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Profile"))
+          .AddType(SchemaTypeConfigBuilder().SetType("User").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("profile")
+                  .SetDataTypeDocument("Profile",
+                                       /*index_nested_properties=*/true)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .Build();
+
+  // 2. Build the NEW Schema: Introduce a brand new 'token' property inside
+  // 'Profile', and define "profile.token" as an account property in 'User'.
+  SchemaProto new_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Profile").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("token")
+                  .SetDataType(PropertyConfigProto::DataType::STRING)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("User")
+                       .AddProperty(
+                           PropertyConfigBuilder()
+                               .SetName("profile")
+                               .SetDataTypeDocument(
+                                   "Profile", /*index_nested_properties=*/true)
+                               .SetCardinality(
+                                   PropertyConfigProto::Cardinality::OPTIONAL))
+                       .AddAccountProperty("profile.token"))
+          .Build();
+
+  // 3. Set up prerequisite maps & flags for comparison using the param builder
+  feature_flags_ = std::make_unique<FeatureFlags>(
+      FeatureFlagsBuilder(GetParam())
+          .set_enable_account_property_incompatibility_check(true)
+          .Build());
+  ICING_ASSERT_OK_AND_ASSIGN(SchemaUtil::DependentMap new_schema_dependent_map,
+                             SchemaUtil::Validate(new_schema, *feature_flags_));
+
+  // 4. Run the compatibility delta computation
+  SchemaUtil::SchemaDelta delta = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema, new_schema_dependent_map, *feature_flags_);
+
+  // 5. Verification: Since "profile.token" did not exist at all in the old
+  // layout, it is classified as a safe "New Property" addition, which must be
+  // fully COMPATIBLE.
+  EXPECT_THAT(delta.schema_types_incompatible, IsEmpty());
+}
+
+TEST_P(SchemaUtilTest, AccountPropertyPathDoesNotExistIsInvalid) {
+  // Build a schema where 'User' nests 'Profile', but 'Profile' only has 'id'.
+  // The account property incorrectly points to 'profile.non_existent_field'.
+  SchemaProto schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Profile").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("id")
+                  .SetDataType(PropertyConfigProto::DataType::STRING)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .AddType(SchemaTypeConfigBuilder().SetType("User").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("profile")
+                  .SetDataTypeDocument("Profile",
+                                       /*index_nested_properties=*/true)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .Build();
+
+  // Manually add the invalid nested path since Builder might not have it.
+  for (auto& type : *schema.mutable_types()) {
+    if (type.schema_type() == "User") {
+      type.add_account_properties("profile.non_existent_field");
+    }
+  }
+
+  feature_flags_ =
+      std::make_unique<FeatureFlags>(FeatureFlagsBuilder(GetParam()).Build());
+
+  // Verification: Validate must fail because the nested path doesn't exist.
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_).status(),
+              StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
+}
+
+TEST_P(SchemaUtilTest, AccountPropertyDrillingIntoPrimitiveIsInvalid) {
+  // Build a schema where 'name' is just a STRING field under 'User'.
+  // The account property illegally tries to treat it as a document:
+  // 'name.first'
+  SchemaProto schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigProto(
+              SchemaTypeConfigBuilder()
+                  .SetType("User")
+                  .AddProperty(
+                      PropertyConfigBuilder()
+                          .SetName("name")
+                          .SetDataType(PropertyConfigProto::DataType::STRING)
+                          .SetCardinality(
+                              PropertyConfigProto::Cardinality::OPTIONAL))
+                  .Build()))
+          .Build();
+
+  for (auto& type : *schema.mutable_types()) {
+    if (type.schema_type() == "User") {
+      type.add_account_properties("name.first");
+    }
+  }
+
+  feature_flags_ =
+      std::make_unique<FeatureFlags>(FeatureFlagsBuilder(GetParam()).Build());
+
+  // Verification: Validate must fail because 'name' is a STRING, not a
+  // DOCUMENT.
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_).status(),
+              StatusIs(libtextclassifier3::StatusCode::INVALID_ARGUMENT));
+}
+
+TEST_P(SchemaUtilTest, ValidNestedAccountPropertyPathPasses) {
+  // Build a perfectly valid two-level nesting schema: User -> Profile -> id
+  SchemaProto schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Profile").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("id")
+                  .SetDataType(PropertyConfigProto::DataType::STRING)
+                  .SetCardinality(PropertyConfigProto::Cardinality::OPTIONAL)))
+          .AddType(SchemaTypeConfigProto(
+              SchemaTypeConfigBuilder()
+                  .SetType("User")
+                  .AddProperty(
+                      PropertyConfigBuilder()
+                          .SetName("profile")
+                          .SetDataTypeDocument("Profile",
+                                               /*index_nested_properties=*/true)
+                          .SetCardinality(
+                              PropertyConfigProto::Cardinality::OPTIONAL))
+                  .Build()))
+          .Build();
+
+  for (auto& type : *schema.mutable_types()) {
+    if (type.schema_type() == "User") {
+      type.add_account_properties("profile.id");  // 100% valid path
+    }
+  }
+
+  feature_flags_ =
+      std::make_unique<FeatureFlags>(FeatureFlagsBuilder(GetParam()).Build());
+
+  // Verification: Validate must pass successfully (return OK) for a correct
+  // path.
+  EXPECT_THAT(SchemaUtil::Validate(schema, *feature_flags_), IsOk());
 }
 
 INSTANTIATE_TEST_SUITE_P(
     SchemaUtilTest, SchemaUtilTest,
-    testing::Values(/*allow_circular_schema_definitions=*/true, false));
+    testing::Values(FeatureFlagsBuilder(GetTestFeatureFlags())
+                        .set_allow_circular_schema_definitions(false)
+                        .set_enable_schema_definition_deduping(false)
+                        .Build(),
+                    FeatureFlagsBuilder(GetTestFeatureFlags())
+                        .set_allow_circular_schema_definitions(false)
+                        .set_enable_schema_definition_deduping(true)
+                        .Build(),
+                    FeatureFlagsBuilder(GetTestFeatureFlags())
+                        .set_allow_circular_schema_definitions(true)
+                        .set_enable_schema_definition_deduping(false)
+                        .Build(),
+                    FeatureFlagsBuilder(GetTestFeatureFlags())
+                        .set_allow_circular_schema_definitions(true)
+                        .set_enable_schema_definition_deduping(true)
+                        .Build()));
 
 struct IsIndexedPropertyTestParam {
   PropertyConfigProto property_config;
@@ -5998,6 +6595,232 @@ INSTANTIATE_TEST_SUITE_P(
                                        .SetDataType(TYPE_DOCUMENT)
                                        .Build(),
                                    false)));
+
+TEST_P(SchemaUtilTest, GranularIndexIncompatibleSets) {
+  SchemaProto old_schema =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Person")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("name")
+                                        .SetDataTypeString(TERM_MATCH_EXACT,
+                                                           TOKENIZER_PLAIN)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("age")
+                                        .SetDataTypeInt64(NUMERIC_MATCH_RANGE)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("embedding")
+                                        .SetDataTypeVector(
+                                            EMBEDDING_INDEXING_LINEAR_SEARCH)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  // Case 1: Only change string indexing config -> term_index_incompatible
+  SchemaProto new_schema_term =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Person")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("name")
+                                        .SetDataTypeString(TERM_MATCH_PREFIX,
+                                                           TOKENIZER_PLAIN)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("age")
+                                        .SetDataTypeInt64(NUMERIC_MATCH_RANGE)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("embedding")
+                                        .SetDataTypeVector(
+                                            EMBEDDING_INDEXING_LINEAR_SEARCH)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  SchemaUtil::DependentMap no_dependents_map;
+  SchemaUtil::SchemaDelta delta_term = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema_term, no_dependents_map, *feature_flags_);
+  EXPECT_THAT(delta_term.schema_types_term_index_incompatible,
+              UnorderedElementsAre("Person"));
+  EXPECT_THAT(delta_term.schema_types_integer_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta_term.schema_types_embedding_index_incompatible, IsEmpty());
+
+  // Case 2: Only change embedding indexing config ->
+  // embedding_index_incompatible
+  SchemaProto new_schema_embedding =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder()
+                       .SetType("Person")
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("name")
+                                        .SetDataTypeString(TERM_MATCH_EXACT,
+                                                           TOKENIZER_PLAIN)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("age")
+                                        .SetDataTypeInt64(NUMERIC_MATCH_RANGE)
+                                        .SetCardinality(CARDINALITY_OPTIONAL))
+                       .AddProperty(PropertyConfigBuilder()
+                                        .SetName("embedding")
+                                        .SetDataTypeVector(
+                                            EMBEDDING_INDEXING_LINEAR_SEARCH,
+                                            QUANTIZATION_TYPE_QUANTIZE_8_BIT)
+                                        .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  SchemaUtil::SchemaDelta delta_embedding =
+      SchemaUtil::ComputeCompatibilityDelta(old_schema, new_schema_embedding,
+                                            no_dependents_map, *feature_flags_);
+  EXPECT_THAT(delta_embedding.schema_types_term_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta_embedding.schema_types_integer_index_incompatible,
+              IsEmpty());
+  EXPECT_THAT(delta_embedding.schema_types_embedding_index_incompatible,
+              UnorderedElementsAre("Person"));
+
+  // Case 3: Only change integer indexing config -> integer_index_incompatible
+  // Note: Changing numeric_match_type from RANGE to UNKNOWN also changes the
+  // set of indexed properties, triggering section ID remapping. Since the
+  // type has all three index types, section ID remapping marks term, integer,
+  // and embedding as incompatible. To test integer-only, we need a type with
+  // ONLY integer properties.
+  SchemaProto old_schema_int_only =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Counter").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("count")
+                  .SetDataTypeInt64(NUMERIC_MATCH_RANGE)
+                  .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  SchemaProto new_schema_int_only =
+      SchemaBuilder()
+          .AddType(SchemaTypeConfigBuilder().SetType("Counter").AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("count")
+                  .SetDataTypeInt64(NUMERIC_MATCH_UNKNOWN)
+                  .SetCardinality(CARDINALITY_OPTIONAL)))
+          .Build();
+
+  SchemaUtil::SchemaDelta delta_int = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema_int_only, new_schema_int_only, no_dependents_map,
+      *feature_flags_);
+  EXPECT_THAT(delta_int.schema_types_term_index_incompatible, IsEmpty());
+  EXPECT_THAT(delta_int.schema_types_integer_index_incompatible,
+              UnorderedElementsAre("Counter"));
+  EXPECT_THAT(delta_int.schema_types_embedding_index_incompatible, IsEmpty());
+
+  // Case 4: When fine-grained index rebuild is disabled, section id changes
+  // make all index types incompatible.
+  FeatureFlags flags_without_fine_grained_rebuild =
+      FeatureFlagsBuilder(*feature_flags_)
+          .set_enable_fine_grained_index_rebuild(false)
+          .Build();
+  SchemaUtil::SchemaDelta delta_int_all_indices_incompatible =
+      SchemaUtil::ComputeCompatibilityDelta(
+          old_schema_int_only, new_schema_int_only, no_dependents_map,
+          flags_without_fine_grained_rebuild);
+  EXPECT_THAT(
+      delta_int_all_indices_incompatible.schema_types_term_index_incompatible,
+      UnorderedElementsAre("Counter"));
+  EXPECT_THAT(delta_int_all_indices_incompatible
+                  .schema_types_integer_index_incompatible,
+              UnorderedElementsAre("Counter"));
+  EXPECT_THAT(delta_int_all_indices_incompatible
+                  .schema_types_embedding_index_incompatible,
+              UnorderedElementsAre("Counter"));
+}
+
+TEST_P(
+    SchemaUtilTest,
+    SectionIdReassignmentPropagatesToDependentsAndOnlyAffectsUsedIndexTypes) {
+  SchemaTypeConfigProto employee_type_old =
+      SchemaTypeConfigBuilder()
+          .SetType("Employee")
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("embedding")
+                           .SetDataTypeVector(EMBEDDING_INDEXING_LINEAR_SEARCH,
+                                              QUANTIZATION_TYPE_QUANTIZE_8_BIT)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+
+  SchemaTypeConfigProto department_type =
+      SchemaTypeConfigBuilder()
+          .SetType("Department")
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("dep_name")
+                           .SetDataTypeString(TERM_MATCH_EXACT, TOKENIZER_PLAIN)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("members")
+                  .SetDataTypeDocument("Employee",
+                                       /*index_nested_properties=*/true)
+                  .SetCardinality(CARDINALITY_REPEATED))
+          .Build();
+
+  SchemaTypeConfigProto company_type =
+      SchemaTypeConfigBuilder()
+          .SetType("Company")
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("founded_year")
+                           .SetDataTypeInt64(NUMERIC_MATCH_RANGE)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .AddProperty(
+              PropertyConfigBuilder()
+                  .SetName("departments")
+                  .SetDataTypeDocument("Department",
+                                       /*index_nested_properties=*/true)
+                  .SetCardinality(CARDINALITY_REPEATED))
+          .Build();
+
+  SchemaProto old_schema = SchemaBuilder()
+                               .AddType(employee_type_old)
+                               .AddType(department_type)
+                               .AddType(company_type)
+                               .Build();
+
+  // Now, modify Employee by adding a second vector property, altering
+  // Employee's section id assignment.
+  SchemaTypeConfigProto employee_type_new =
+      SchemaTypeConfigBuilder()
+          .SetType("Employee")
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("embedding")
+                           .SetDataTypeVector(EMBEDDING_INDEXING_LINEAR_SEARCH,
+                                              QUANTIZATION_TYPE_QUANTIZE_8_BIT)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .AddProperty(PropertyConfigBuilder()
+                           .SetName("secondary_embedding")
+                           .SetDataTypeVector(EMBEDDING_INDEXING_LINEAR_SEARCH,
+                                              QUANTIZATION_TYPE_QUANTIZE_8_BIT)
+                           .SetCardinality(CARDINALITY_OPTIONAL))
+          .Build();
+
+  SchemaProto new_schema = SchemaBuilder()
+                               .AddType(employee_type_new)
+                               .AddType(department_type)
+                               .AddType(company_type)
+                               .Build();
+
+  SchemaUtil::DependentMap dependents_map = {{"Employee", {{"Department", {}}}},
+                                             {"Department", {{"Company", {}}}},
+                                             {"Company", {}}};
+
+  SchemaUtil::SchemaDelta delta = SchemaUtil::ComputeCompatibilityDelta(
+      old_schema, new_schema, dependents_map, *feature_flags_);
+
+  // Employee only has VECTOR properties -> only embedding_index_incompatible.
+  // Department has STRING (itself) + VECTOR (via Employee) -> term and
+  // embedding. Company has INT64 (itself) + STRING/VECTOR (via
+  // Department/Employee) -> term, int, embedding.
+  EXPECT_THAT(delta.schema_types_term_index_incompatible,
+              UnorderedElementsAre("Department", "Company"));
+  EXPECT_THAT(delta.schema_types_integer_index_incompatible,
+              UnorderedElementsAre("Company"));
+  EXPECT_THAT(delta.schema_types_embedding_index_incompatible,
+              UnorderedElementsAre("Employee", "Department", "Company"));
+}
 
 }  // namespace
 
